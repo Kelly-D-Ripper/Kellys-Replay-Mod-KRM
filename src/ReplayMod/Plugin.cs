@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Threading.Tasks;
@@ -14,7 +14,7 @@ using UnityEngine;
 
 namespace ReplayMod;
 
-[BepInPlugin("com.chiester3105.replayMod", "Kelly's Replay Mod", "1.0.0")]
+[BepInPlugin("com.chiester3105.replayMod", "Kelly's Replay Mod", "1.1.0")]
 public class Plugin : BaseUnityPlugin
 {
 	public const int AppId = 12549;
@@ -72,7 +72,7 @@ public class Plugin : BaseUnityPlugin
 			val.PatchAll();
 			logger.LogInfo((object)"Harmony patches applied");
 			LoadVersionInfo();
-			logger.LogInfo((object)"Kelly's Replay Mod 1.0 loaded");
+			logger.LogInfo((object)"Kelly's Replay Mod 1.1 RC1 loaded");
 			ReplayEventFactory.RegisterTypes();
 			ReplayMod.Diagnostics.ReplayStartup.Mark("Awake complete; waiting for runtime Start");
 		}
@@ -155,7 +155,7 @@ public class Plugin : BaseUnityPlugin
 
 	private void LoadVersionInfo()
 	{
-		string[] array = "1.0.0".Split(new char[1] { '.' });
+		string[] array = "1.1.0".Split(new char[1] { '.' });
 		Major = byte.Parse(array[0]);
 		Minor = byte.Parse(array[1]);
 		Patch = byte.Parse(array[2]);

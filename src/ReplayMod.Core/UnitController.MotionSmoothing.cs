@@ -23,7 +23,9 @@ public partial class UnitController
     public int SmoothedAircraftCount {get;private set;}
     public void SetMotionSmoothing(int preset,uint selectedActorId,bool selectedOnly,Func<uint,double> nextBarrier=null)
     {
-        _motionSmoothing=ReplayMotionSmoothing.Enabled(preset)?preset:0;
+        int enabled=ReplayMotionSmoothing.Enabled(preset)?preset:0;
+        if(enabled!=_motionSmoothing||selectedActorId!=_motionSmoothingActor||selectedOnly!=_motionSmoothingSelectedOnly){_appliedPoses.Clear();InvalidateAppliedPartPoses();}
+        _motionSmoothing=enabled;
         _motionSmoothingActor=selectedActorId;_motionSmoothingSelectedOnly=selectedOnly;
         _nextMotionBarrier=nextBarrier;
     }

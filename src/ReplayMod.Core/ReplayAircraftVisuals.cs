@@ -27,10 +27,20 @@ internal sealed class ReplayAircraftVisuals
             }
             return last;
         }
-        public void Apply(AircraftVisualPose a,AircraftVisualPose b,float fraction)
+        public void Apply(AircraftVisualPose a,AircraftVisualPose b,float fraction,bool onlyMoved=false)
         {
-            if(!Valid)return;
-            target.SetPositionAndRotation(parent.TransformPoint(Vector3.Lerp(a.position,b.position,fraction)),parent.rotation*Quaternion.Slerp(a.rotation,b.rotation,fraction));
+            if(!Valid||(onlyMoved&&!target.hasChanged))return;
+            var position=Vector3.Lerp(a.position,b.position,fraction);var rotation=Quaternion.Slerp(a.rotation,b.rotation,fraction);
+            // Most channels are direct children; writing in local space lets an
+            // unchanged gear, door or wing skip the write and its physics resync.
+            if(target.parent==parent)
+            {
+                if(!ReplayPoseWriter.Near(target.localPosition,position)||!ReplayPoseWriter.Near(target.localRotation,rotation))
+                    target.SetLocalPositionAndRotation(position,rotation);
+            }
+            else ReplayPoseWriter.Write(target,null,parent.TransformPoint(position),parent.rotation*rotation);
+            // The late pass re-applies only channels something moved after this.
+            target.hasChanged=false;
         }
     }
     public readonly Aircraft aircraft;

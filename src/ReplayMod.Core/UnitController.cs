@@ -224,6 +224,14 @@ public partial class UnitController
 	{
 		MoveUnit(id,positions,currentTime,true);
 	}
+	// The late pass re-poses every actor after native LateUpdates. Its replay
+	// time is the frame's own, so reuse the pose computed this frame instead
+	// of locating, interpolating and smoothing every actor a second time.
+	private struct AppliedPose { public Unit unit; public double time; public GlobalPosition position; public Quaternion rotation; }
+	private readonly Dictionary<uint, AppliedPose> _appliedPoses = new Dictionary<uint, AppliedPose>();
+	private bool _reapplyingPoses;
+	private void RememberPose(uint id, Unit unit, double time, Vector3 position, Quaternion rotation) =>
+		_appliedPoses[id] = new AppliedPose { unit = unit, time = time, position = position.ToGlobalPosition(), rotation = rotation };
 	private void MoveUnit(uint id,List<PositionSnapshot> positions,double currentTime,bool smoothPresentation)
 	{
 		if (!TryGetUnit(id, out var _, out var unit) || positions == null || positions.Count == 0)
@@ -231,7 +239,15 @@ public partial class UnitController
 			return;
 		}
 		if (RestoreTerminalMissilePose(id, unit)) return;
-		ConfigureReplayPhysics(unit);
+		// Buildings have no native LateUpdate motion to undo; the main pass
+		// already holds their recorded pose for this frame.
+		if (_reapplyingPoses && unit is Building) return;
+		if (_reapplyingPoses && _appliedPoses.TryGetValue(id, out var applied) && ReferenceEquals(applied.unit, unit) && applied.time == currentTime)
+		{
+			ReplayPoseWriter.Write(unit.transform, unit.rb, applied.position.ToLocalPosition(), applied.rotation);
+			return;
+		}
+		if (!_reapplyingPoses) ConfigureReplayPhysics(unit);
         if(unit is Building&&RestoreReplayBuildingPose(id,unit,currentTime))return;
 		_motionPresentationPoses.Remove(id);
 		if (!SnapshotHistory.Locate(positions, currentTime, PositionTime, out int num, out int next, out float value))
@@ -242,6 +258,7 @@ public partial class UnitController
 		if (num == next)
 		{
 			SetUnitTransform(unit, positions[num]);
+			RememberPose(id, unit, currentTime, positions[num].position.ToLocalPosition(), positions[num].rotation);
 			ReplayMotionSmoothing.TrimHistory(positions,currentTime);
 			return;
 		}
@@ -258,30 +275,34 @@ public partial class UnitController
 			position=presentation.renderPosition;rotation=presentation.renderRotation;velocity=smoothed.velocity;
 		}
 		unit.speed = velocity.magnitude;
-		unit.transform.SetPositionAndRotation(position, rotation);
-		if (unit.rb != null) { unit.rb.position = position; unit.rb.rotation = rotation; unit.rb.angularVelocity = Vector3.zero; }
-		if (unit.rb != null && !unit.rb.isKinematic)
-		{
-			unit.rb.velocity = velocity;
-		}
+		ReplayPoseWriter.Write(unit.transform, unit.rb, position, rotation);
+		ReplayPoseWriter.Velocities(unit.rb, velocity);
+		RememberPose(id, unit, currentTime, position, rotation);
 		ReplayMotionSmoothing.TrimHistory(positions,currentTime);
 	}
 
 	private void SetUnitTransform(Unit unit, PositionSnapshot snapshot)
 	{
 		unit.speed = snapshot.velocity.magnitude;
-		unit.transform.SetPositionAndRotation(snapshot.position.ToLocalPosition(), snapshot.rotation);
-		if (unit.rb != null) { unit.rb.position = snapshot.position.ToLocalPosition(); unit.rb.rotation = snapshot.rotation; unit.rb.angularVelocity = Vector3.zero; }
-		if (unit.rb != null && !unit.rb.isKinematic)
-		{
-			unit.rb.velocity = snapshot.velocity;
-		}
+		ReplayPoseWriter.Write(unit.transform, unit.rb, snapshot.position.ToLocalPosition(), snapshot.rotation);
+		ReplayPoseWriter.Velocities(unit.rb, snapshot.velocity);
 	}
 
 	private void ConfigureReplayPhysics(Unit unit)
 	{
 		if (!_replayBodies.TryGetValue(unit, out var bodies)) { bodies = unit.GetComponentsInChildren<Rigidbody>(); _replayBodies[unit] = bodies; }
-		foreach (var body in bodies) if (body != null) { body.detectCollisions = false; body.useGravity = false; }
+		// Native code can re-enable these; only touch bodies that changed.
+		// Animated control surfaces, gear and doors move child colliders every
+		// frame, and a body with automatic mass properties then recomputes its
+		// centre of mass and inertia each time. Replay poses come from the
+		// recording, so freeze them: this was most of the physics cost per aircraft.
+		foreach (var body in bodies) if (body != null)
+		{
+			if (body.detectCollisions) body.detectCollisions = false;
+			if (body.useGravity) body.useGravity = false;
+			if (body.automaticCenterOfMass) body.automaticCenterOfMass = false;
+			if (body.automaticInertiaTensor) body.automaticInertiaTensor = false;
+		}
 		if (_isRbDisabled.TryGetValue(unit.persistentID, out var configured) && configured) return;
 		if (unit is Aircraft aircraft && !aircraft.simplePhysics) aircraft.SetSimplePhysics();
 		foreach (var rb in unit.GetComponentsInChildren<Rigidbody>())
@@ -658,8 +679,8 @@ public partial class UnitController
 
 	private void SetTurretTransform(Turret turret, float elevation, float traverse)
 	{
-		if (turret.elevationTransform != null) turret.elevationTransform.localEulerAngles = new Vector3(elevation, 0f, 0f);
-		turret.transform.localEulerAngles = new Vector3(0f, traverse, 0f);
+		if (turret.elevationTransform != null) ReplayPoseWriter.WriteLocal(turret.elevationTransform, Quaternion.Euler(elevation, 0f, 0f));
+		ReplayPoseWriter.WriteLocal(turret.transform, Quaternion.Euler(0f, traverse, 0f));
 		turret.elevationAngle = elevation;
 		turret.traverseAngle = traverse;
 	}
@@ -898,6 +919,7 @@ public partial class UnitController
 	public void Update(double time)
 	{
 		SmoothedAircraftCount=0;
+		_appliedPoses.Clear();
 		if (++_boosterCleanupTicks >= 120) { _ownedBoosters.RemoveWhere(b => b == null); _boosterCleanupTicks = 0; }
 		FlushQueuedTurrets();
 		FlushCargoMounts();

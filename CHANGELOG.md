@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.1.0-rc.1 (release candidate)
+
+### Improved
+- Replays run noticeably faster in busy scenes. In a 40-aircraft test fight, playback went from about 58 to 97 fps on the same PC; quieter replays gain less.
+- Playback only moves units, aircraft parts and turrets whose pose actually changed, and replayed aircraft no longer recompute their mass properties every frame.
+
+Recording and the replay format are unchanged.
+
 ## 1.0.0
 
 First public release of Kelly's Replay Mod, continuing the original ReplayMod by chiester3105.

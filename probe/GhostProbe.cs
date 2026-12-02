@@ -56,6 +56,13 @@ public sealed class GhostProbeRunner:MonoBehaviour
             var player=ReplayManager.i.Playback; player.Pause();
             if(Environment.GetEnvironmentVariable("REPLAY_INDEX_STRESS")=="1")
             {await IndexStressProbe.Run(Log);Log("COMPLETE replay index and reader stress");return;}
+            if(!string.IsNullOrEmpty(Environment.GetEnvironmentVariable("REPLAY_PERF_STRESS")))
+            {
+                var stressKey=(MapKey)typeof(Player).GetField("_key",BindingFlags.NonPublic|BindingFlags.Instance).GetValue(player);
+                await PerfStressProbe.Record(stressKey,int.Parse(Environment.GetEnvironmentVariable("REPLAY_PERF_STRESS")),Log);Log("COMPLETE stress recording");return;
+            }
+            if(!string.IsNullOrEmpty(Environment.GetEnvironmentVariable("REPLAY_PERF_PROFILE")))
+            {await PerfProfileProbe.Run(Environment.GetEnvironmentVariable("REPLAY_PERF_PROFILE"),Log);Log("COMPLETE replay performance profile");return;}
             if(!string.IsNullOrEmpty(Environment.GetEnvironmentVariable("REPLAY_USER_BUILDINGS")))
             {await UserReplayBuildingProbe.Run(Environment.GetEnvironmentVariable("REPLAY_USER_BUILDINGS"),7.4,Log);Log("COMPLETE user replay building test");return;}
             if(Environment.GetEnvironmentVariable("REPLAY_BUILDING_ROTATION")=="1")

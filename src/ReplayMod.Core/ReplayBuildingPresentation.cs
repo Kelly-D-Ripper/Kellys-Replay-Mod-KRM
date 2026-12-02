@@ -61,8 +61,7 @@ public sealed class ReplayBuildingPresentation
         if(!BuildingStateSnapshot.Finite(time)||!buildings.TryGetValue(id,out var binding)||!ReferenceEquals(binding.actor,actor)||binding.state==null)return false;
         var sample=binding.state;
         var point=sample.anchor.ToLocalPosition()-Vector3.up*sample.DropAt(time);
-        actor.transform.SetPositionAndRotation(point,binding.rotation);
-        if(actor.rb!=null){actor.rb.position=point;actor.rb.rotation=binding.rotation;}
+        ReplayPoseWriter.Write(actor.transform,actor.rb,point,binding.rotation);
         ApplyVisibility(binding,sample.HiddenAt(time),sample.disabled);
         return true;
     }

@@ -27,11 +27,18 @@ public partial class UnitController
         public readonly AircraftPartMotionTimeline samples=new AircraftPartMotionTimeline();
         public readonly HashSet<Rigidbody> frozen=new HashSet<Rigidbody>();
         public bool hasSamples;
+        // Poses applied by this frame's first pass, re-asserted by later passes.
+        public int appliedFrame=-1;public double appliedTime;
+        public readonly List<AppliedPartPose> applied=new List<AppliedPartPose>();
     }
+    private struct AppliedPartPose {public Transform transform;public Rigidbody body;public GlobalPosition position;public Quaternion rotation;}
+    private void InvalidateAppliedPartPoses(){foreach(var state in _playbackAircraftParts.Values)state.appliedFrame=-1;}
     private readonly Dictionary<uint,PlaybackAircraftParts> _playbackAircraftParts=new Dictionary<uint,PlaybackAircraftParts>();
     public void RefreshRecordedUnitPoses(double time)
     {
-        foreach(var pair in _unitSnapshots)MoveUnit(pair.Key,pair.Value,time);
+        _reapplyingPoses=true;
+        try{foreach(var pair in _unitSnapshots)MoveUnit(pair.Key,pair.Value,time);}
+        finally{_reapplyingPoses=false;}
         RefreshReplayBuildingPresentation(time);
     }
     private PlaybackAircraftParts InitializeAircraftPartMotion(uint id,Aircraft aircraft)
@@ -83,6 +90,21 @@ public partial class UnitController
         {
             var state=pair.Value;
             if(!state.hasSamples||state.aircraft==null||!ReferenceEquals(FindActor(pair.Key),state.aircraft))continue;
+            // Update and the late pass each refresh parts twice per frame so
+            // gear, visuals and native LateUpdates cannot leave a part out of
+            // place. After the first pass, only parts something has touched
+            // since need their recorded pose again; with dozens of damaged
+            // aircraft, recomputing every part four times was the largest cost.
+            if(state.appliedFrame==Time.frameCount&&state.appliedTime==time)
+            {
+                foreach(var applied in state.applied)
+                {
+                    var moved=applied.transform;if(moved==null||!moved.hasChanged)continue;
+                    ReplayPoseWriter.Write(moved,applied.body,applied.position.ToLocalPosition(),applied.rotation);moved.hasChanged=false;
+                }
+                continue;
+            }
+            state.appliedFrame=-1;state.applied.Clear();
             if(state.parts==null)InitializeAircraftPartMotion(pair.Key,state.aircraft);
             if(state.parts==null||!state.samples.Locate(time,out var previous,out var next,out var fraction))continue;
             if(!ReferenceEquals(state.indexedSample,previous.parts))
@@ -113,9 +135,11 @@ public partial class UnitController
                 var rotation=Quaternion.Slerp(a.rotation,b.rotation,blend);
                 if((a.flags&(AircraftPartFlags.Detached|AircraftPartFlags.Fragmented))==0)
                     ApplyAttachedPartPresentation(pair.Key,time,ref position,ref rotation);
-                part.transform.SetPositionAndRotation(position,rotation);
-                if(part.rb!=null&&part.rb!=state.aircraft.rb){part.rb.position=position;part.rb.rotation=rotation;}
+                var body=part.rb!=null&&part.rb!=state.aircraft.rb?part.rb:null;
+                ReplayPoseWriter.Write(part.transform,body,position,rotation);part.transform.hasChanged=false;
+                state.applied.Add(new AppliedPartPose {transform=part.transform,body=body,position=position.ToGlobalPosition(),rotation=rotation});
             }
+            state.appliedFrame=Time.frameCount;state.appliedTime=time;
         }
     }
     private static void DetachRecordedPart(Unit unit,UnitPart part,Vector3 velocity)

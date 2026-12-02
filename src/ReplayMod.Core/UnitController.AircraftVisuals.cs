@@ -95,17 +95,17 @@ public partial class UnitController
         {
             var state=pair.Value;
             if(!state.hasSample||state.binding==null||!TryGetUnit(pair.Key,out _,out var unit)||!(unit is Aircraft aircraft))continue;
-            ApplyRecordedAircraftVisuals(state,aircraft,time);
+            ApplyRecordedAircraftVisuals(state,aircraft,time,true);
         }
         RefreshReplayLights();
     }
-    private static bool ApplyRecordedAircraftVisuals(PlaybackAircraftVisuals state,Aircraft aircraft,double time)
+    private static bool ApplyRecordedAircraftVisuals(PlaybackAircraftVisuals state,Aircraft aircraft,double time,bool onlyMoved=false)
     {
         if(!state.hasSample||state.channels==null||!state.samples.Locate(time,out var previous,out var next,out var fraction))return false;
         state.hasDisplayed=true;
         // Discrete state belongs to the preceding sample, not lookahead.
         aircraft.gearDeployed=previous.gearDeployed;aircraft.gearState=(LandingGear.GearState)previous.gearState;
-        foreach(int i in state.applyOrder)state.channels[i]?.Apply(previous.poses[i],next.poses[i],fraction);
+        foreach(int i in state.applyOrder)state.channels[i]?.Apply(previous.poses[i],next.poses[i],fraction,onlyMoved);
         state.binding.UpdateTiltLinkages();return true;
     }
     private void ForgetAircraftVisuals(uint id){_aircraftVisuals.Remove(id);_recordedGear.Remove(id);}

@@ -1,4 +1,4 @@
-namespace ReplayMod;
+﻿namespace ReplayMod;
 
 public static class PluginInfo
 {
@@ -6,7 +6,7 @@ public static class PluginInfo
 
 	public const string Name = "Kelly's Replay Mod";
 
-	public const string Version = "1.0.0";
+	public const string Version = "1.1.0-rc.1";
 }
 
 
