@@ -76,8 +76,8 @@ public partial class ReplayDirector : MonoBehaviour
     private int cleanChangedFrame=-1;
     private bool cleanEnteredDuringGameplay;
     private void Awake() {i=this;gameObject.AddComponent<ReplayMod.Patches.ReplayDetailRenderOrder>();}
-    private void OnEnable(){CameraStateManager.onFollowingUnitSet+=OnNativeCameraTarget;}
-    private void OnDestroy(){ClearStudioLights();CameraStateManager.onFollowingUnitSet-=OnNativeCameraTarget;SubscribeMap(null);if(i==this)i=null;}
+    private void OnEnable(){CameraStateManager.onFollowingUnitSet.AddListener(this,OnNativeCameraTarget);}
+    private void OnDestroy(){ClearStudioLights();CameraStateManager.onFollowingUnitSet.RemoveListener(this);SubscribeMap(null);if(i==this)i=null;}
     public IEnumerable<KeyValuePair<uint,Unit>> Actors() => ReplayManager.i?.Playback?.Actors() ?? Enumerable.Empty<KeyValuePair<uint,Unit>>();
     public bool IsActor(uint id,Unit unit) => ReplayManager.i?.Playback?.FindActor(id)==unit;
     public async Task Open(string path)
@@ -182,7 +182,7 @@ public partial class ReplayDirector : MonoBehaviour
         Status=reason;return true;
     }
     private void OnApplicationQuit(){if(safeToAutoSave && replayPath!=null)Save();}
-    private void OnDisable() {ClearStudioLights();StudioLightEditorVisible=false;CancelEventShot();CancelCameraTake();CameraStateManager.onFollowingUnitSet-=OnNativeCameraTarget;SubscribeMap(null);StopRail();SetClean(false);presentation.Restore();ReleaseCamera();}
+    private void OnDisable() {ClearStudioLights();StudioLightEditorVisible=false;CancelEventShot();CancelCameraTake();CameraStateManager.onFollowingUnitSet.RemoveListener(this);SubscribeMap(null);StopRail();SetClean(false);presentation.Restore();ReleaseCamera();}
     private void Update()
     {
         UpdateCameraTake();

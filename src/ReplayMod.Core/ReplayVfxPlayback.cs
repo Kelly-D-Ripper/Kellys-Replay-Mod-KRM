@@ -1,3 +1,4 @@
+using ReplayMod.Misc;
 using System.Collections.Generic;
 using System.Linq;
 using ReplayMod.Events;
@@ -138,7 +139,7 @@ public static class ReplayVfxPlayback
         {
             if (tank == null || tank.part == null || tank.part.parentUnit != unit) continue;
             var sample = ReplayEventFactory.GetEvent<FuelTankStatusEvent>();
-            sample.unitId = unit.persistentID.Id; sample.partId = tank.part.id;
+            sample.unitId = unit.persistentID.Id; sample.partId = tank.part.ReplayId();
             sample.ruptured = tank.ruptured; sample.onFire = tank.onFire;
             sample.flameActive = tank.fireEffectSpawn != null; sample.suppressBurst = true;
             yield return sample;
@@ -168,7 +169,7 @@ public static class ReplayVfxPlayback
         controller.PrepareVfxActor(sample.unitId, sample.Time);
         var actor = controller.FindActor(sample.unitId);
         if (actor?.partLookup == null) return;
-        var part = actor.partLookup.FirstOrDefault(candidate => candidate != null && candidate.id == sample.partId);
+        var part = actor.partLookup.FirstOrDefault(candidate => candidate != null && candidate.ReplayId() == sample.partId);
         if (part == null || !part.TryGetComponent<FuelTank>(out var tank)) return;
 
         // UpdateStatus also starts the server fire-damage coroutine. Invoke only

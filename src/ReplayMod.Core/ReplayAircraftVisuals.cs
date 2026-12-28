@@ -1,3 +1,4 @@
+using ReplayMod.Misc;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -85,11 +86,11 @@ internal sealed class ReplayAircraftVisuals
             {
                 var rotator=swing.rotators[i];string key="sweep:"+n+":"+i+":";var part=rotator.part;
                 Add(key+"anchor",rotator.anchor,part);
-                if(part!=null&&part.attachInfo?.parentPart!=null)Add(key+"part",part.transform,part,part.attachInfo.parentPart.transform);
+                if(part!=null&&part.attachInfo.ParentPart!=null)Add(key+"part",part.transform,part,part.attachInfo.ParentPart.transform);
                 if(rotator.counterRotators!=null)for(int j=0;j<rotator.counterRotators.Length;j++)Add(key+"counter:"+j,rotator.counterRotators[j],part);
                 if(rotator.connectedParts!=null)for(int j=0;j<rotator.connectedParts.Length;j++)
                 {
-                    var linked=rotator.connectedParts[j];if(linked!=null&&linked.attachInfo?.parentPart!=null)Add(key+"linked:"+j,linked.transform,linked,linked.attachInfo.parentPart.transform);
+                    var linked=rotator.connectedParts[j];if(linked!=null&&linked.attachInfo.ParentPart!=null)Add(key+"linked:"+j,linked.transform,linked,linked.attachInfo.ParentPart.transform);
                 }
             }
         }
@@ -98,7 +99,7 @@ internal sealed class ReplayAircraftVisuals
             for(int i=0;i<tilts[n].rotatingJoints.Length;i++)
             {
                 var rotor=tilts[n].rotatingJoints[i];var part=rotor.part;string key="tilt:"+n+":"+i+":";
-                if(part!=null&&part.attachInfo?.parentPart!=null)Add(key+"part",part.transform,part,part.attachInfo.parentPart.transform);
+                if(part!=null&&part.attachInfo.ParentPart!=null)Add(key+"part",part.transform,part,part.attachInfo.ParentPart.transform);
                 if(rotor.links!=null)for(int j=0;j<rotor.links.Length;j++)Add(key+"link:"+j,rotor.links[j].linkage,part);
             }
         var ducts=Components<DuctedThrustSystem>(aircraft);
@@ -142,7 +143,7 @@ internal sealed class ReplayAircraftVisuals
         var found=new HashSet<T>();var result=new List<T>();
         void Include(GameObject root){foreach(var component in root.GetComponentsInChildren<T>(true))if(component!=null&&found.Add(component))result.Add(component);}
         // Native part order is stable even when physical parts have no transform parent.
-        if(aircraft.partLookup!=null)foreach(var part in aircraft.partLookup.Where(p=>p!=null).OrderBy(p=>p.id))Include(part.gameObject);
+        if(aircraft.partLookup!=null)foreach(var part in aircraft.partLookup.Where(p=>p!=null).OrderBy(p=>p.ReplayId()))Include(part.gameObject);
         Include(aircraft.gameObject);return result.OrderBy(c=>ComponentKey(c,aircraft),StringComparer.Ordinal).ToArray();
     }
     private static string ComponentKey(Component component,Aircraft aircraft)
@@ -157,7 +158,7 @@ internal sealed class ReplayAircraftVisuals
             if(current.parent!=null)for(int i=0;i<current.GetSiblingIndex();i++)if(current.parent.GetChild(i).name==current.name)duplicate++;
             path.Add(current.name+"#"+duplicate);current=current.parent;
         }
-        path.Reverse();return(owner!=null?owner.id.ToString("D3"):"root")+"/"+string.Join("/",path);
+        path.Reverse();return(owner!=null?owner.ReplayId().ToString("D3"):"root")+"/"+string.Join("/",path);
     }
     public Channel[] Resolve(string[] names)
     {return names.Select(name=>lookup.TryGetValue(name,out var channel)?channel:null).ToArray();}

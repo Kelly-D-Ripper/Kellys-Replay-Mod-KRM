@@ -1,3 +1,4 @@
+using ReplayMod.Misc;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -27,9 +28,9 @@ public partial class Recorder
         uint id=aircraft.persistentID.Id;
         if(_recordedAircraftParts.TryGetValue(id,out var state))return state;
         if(aircraft.partLookup==null||aircraft.partLookup.Count==0)return null;
-        var parts=aircraft.partLookup.Where(part=>part!=null).GroupBy(part=>part.id).Select(group=>group.First()).OrderBy(part=>part.id).Take(AircraftPartMotionSnapshot.MaxParts).ToArray();
+        var parts=aircraft.partLookup.Where(part=>part!=null).GroupBy(part=>part.id).Select(group=>group.First()).OrderBy(part=>part.ReplayId()).Take(AircraftPartMotionSnapshot.MaxParts).ToArray();
         if(parts.Length==0)return null;
-        var last=parts.Select(part=>new AircraftPartPose {partId=part.id,position=part.transform.position.ToGlobalPosition(),rotation=part.transform.rotation}).ToArray();
+        var last=parts.Select(part=>new AircraftPartPose {partId=part.ReplayId(),position=part.transform.position.ToGlobalPosition(),rotation=part.transform.rotation}).ToArray();
         _recordedAircraftParts[id]=state=new RecordedAircraftParts {parts=parts,last=last};return state;
     }
     private RecordedAircraftParts TryEnsureRecordedAircraftParts(Aircraft aircraft)
@@ -41,7 +42,7 @@ public partial class Recorder
             return null;
         }
     }
-    // A sender's DetachPart command and the received UnitPart.Detach both pass
+    // A sender's BreakPart command and the received UnitPart.Break both pass
     // here. Observe once per actual actor/part lifetime, including remote peers.
     private bool NoteObservedPartDetach(Unit unit,byte partId)
     {
@@ -72,7 +73,7 @@ public partial class Recorder
             {
                 var part=aircraft.partLookup[i];
                 if(part!=null&&(part.hitPoints!=100f||part.IsDetached()||part.fragmented||
-                    (part.attachInfo!=null&&part.attachInfo.detachedFromParentPart)))
+                    part.attachInfo.Broken))
                 {required=true;break;}
             }
         if(!required)return;
@@ -120,7 +121,7 @@ public partial class Recorder
                 if(part!=null)
                 {
                     if(part.gameObject.activeInHierarchy)sample.flags|=AircraftPartFlags.Present;
-                    if(part.IsDetached()||(part.attachInfo!=null&&part.attachInfo.detachedFromParentPart))sample.flags|=AircraftPartFlags.Detached;
+                    if(part.IsDetached()||part.attachInfo.Broken)sample.flags|=AircraftPartFlags.Detached;
                     if(part.fragmented)sample.flags|=AircraftPartFlags.Fragmented;
                     sample.position=part.transform.position.ToGlobalPosition();sample.rotation=part.transform.rotation;
                     state.active|=(sample.flags&(AircraftPartFlags.Detached|AircraftPartFlags.Fragmented))!=0;

@@ -84,7 +84,7 @@ public sealed class ReplayMapPlayback
         bool visible = ReplayMapPolicy.Visible(ReferenceEquals(controller.FindActor(actor.id), unit), unit.disabled,
             unit is Building building && building.hideOnMap, controller.IsTerminalMissile(actor.id, unit), unit.definition?.mapIconSize ?? 0);
         if (!visible) { RemoveIcon(currentMap, unit); return; }
-        if (!currentMap.TryGetIcon(unit, out var icon) || icon == null) icon = currentMap.SpawnIconForUnit(unit);
+        if (!currentMap.TryGetIcon(unit, out var icon) || icon == null) currentMap.TryGetOrAddIcon(unit, out icon);
         // An offline replay displays recorded positions, not a live faction's
         // stale last-known tracking position. Colours still use native HQ data.
         if (icon != null) icon.trackingInfo = null;

@@ -17,7 +17,7 @@ public class PathfinderPatches
 
 	[HarmonyPatch("GetSteerpoint")]
 	[HarmonyPrefix]
-	public static bool GetSteerpointPatch(GlobalPosition position, Vector3 forward, float speed, bool stayOnRoad)
+	public static bool GetSteerpointPatch(GlobalPosition position, Vector3 forward, float speed, bool useLane)
 	{
 		return !ReplayMod.Core.ReplayRuntime.IsPlayback;
 	}

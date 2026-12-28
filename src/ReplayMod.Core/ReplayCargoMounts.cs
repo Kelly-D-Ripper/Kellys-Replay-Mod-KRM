@@ -1,3 +1,4 @@
+using ReplayMod.Misc;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -9,16 +10,16 @@ namespace ReplayMod.Core;
 // complex aircraft physics can reparent whole parts during live recording.
 internal sealed class ReplayCargoMounts
 {
-    private readonly (string key,MountedCargo mount)[] entries;
+    private readonly (string key,MountedUnit mount)[] entries;
     internal int Count=>entries.Length;
     internal bool IsValid=>entries.All(entry=>entry.mount!=null);
     internal ReplayCargoMounts(Aircraft aircraft)
     {
-        var result=new List<(string,MountedCargo)>();
-        if(aircraft?.partLookup!=null)foreach(var part in aircraft.partLookup.Where(p=>p!=null).OrderBy(p=>p.id))
+        var result=new List<(string,MountedUnit)>();
+        if(aircraft?.partLookup!=null)foreach(var part in aircraft.partLookup.Where(p=>p!=null).OrderBy(p=>p.ReplayId()))
         {
-            var mounts=part.GetComponentsInChildren<MountedCargo>(true).Where(m=>m!=null&&m.attachedUnit==aircraft&&m.hardpoint!=null&&m.hardpoint.part==part).ToArray();
-            for(int i=0;i<mounts.Length;i++)result.Add((part.id+":"+i+":"+(mounts[i].cargo?.jsonKey??""),mounts[i]));
+            var mounts=part.GetComponentsInChildren<MountedUnit>(true).Where(m=>m!=null&&m.attachedUnit==aircraft&&m.hardpoint!=null&&m.hardpoint.part==part).ToArray();
+            for(int i=0;i<mounts.Length;i++)result.Add((part.ReplayId()+":"+i+":"+(mounts[i].definition?.jsonKey??""),mounts[i]));
         }
         entries=result.ToArray();
     }

@@ -31,7 +31,7 @@ public static class MissileImpactContractChecks
         Check("native remote missile presentation occurs in batcher LateUpdate",Calls(Native(batcher,"LateUpdate"),batcher,"ClientUpdate")&&
             Calls(Native(batcher,"ClientUpdate"),batcher,"VisualUpdate")&&Calls(Native(batcher,"VisualUpdate"),"NuclearOption.NetworkTransforms.NetworkTransformBase","VisualUpdate"));
         Check("native remote presentation writes real rigidbody velocity",Calls(Native(networkMissile,"VisualUpdate"),networkMissile,"ApplySnapshot")&&
-            Calls(Native(networkMissile,"ApplySnapshot"),"UnityEngine.Rigidbody","set_velocity"));
+            Calls(Native(networkMissile,"ApplySnapshot"),"UnityEngine.Rigidbody","set_linearVelocity"));
         var resolved=types.TryGetValue("Missile",out var missile)?missile.Methods.SingleOrDefault(method=>method.Name.StartsWith("UserCode_RpcDetonate_",StringComparison.Ordinal)&&method.HasBody):null;
         Check("native resolved impact hides and pins the body before deferred destruction",Calls(resolved,"Missile","Disappear")&&
             Calls(resolved,"UnityEngine.Rigidbody","set_isKinematic")&&Calls(resolved,"UnityEngine.Transform","set_position")&&

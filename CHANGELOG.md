@@ -1,5 +1,19 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+- The mod loads again on Nuclear Option 0.35. Changed native part, map, wind, cloud, engine-audio, cargo and airdrop APIs are supported; 0.34 is no longer supported by this build.
+- Recordings made on maps with their own buildings, such as Inland, can be opened.
+- Replay aircraft near the camera no longer switch to full part physics, which made parts collide.
+- Recordings containing dismounted pilots without a faction can be opened.
+- Camera through terrain works with the 0.35 free camera's water height check.
+
+The replay format is unchanged.
+
+### Known limitations
+- Units carried in a 0.35 cargo bay are not stored in replays, so the bay looks empty until they are deployed.
+
 ## 1.1.0-rc.1 (release candidate)
 
 ### Improved

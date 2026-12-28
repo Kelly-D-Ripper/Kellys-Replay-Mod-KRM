@@ -50,9 +50,9 @@ public static class SceneHelper
 	}
 	private static bool IsMenuScene()
 	{
-		var scene=SceneManager.GetActiveScene();
-		return scene.path==MapLoader.MainMenu||scene.name==MapLoader.MainMenu||
-			scene.path==MapLoader.MultiplayerMenu||scene.name==MapLoader.MultiplayerMenu;
+		var scene=SceneManager.GetActiveScene();var maps=NativeCompat.Maps;
+		return maps!=null&&(scene.path==maps.MainMenu||scene.name==maps.MainMenu||
+			scene.path==maps.MultiplayerMenu||scene.name==maps.MultiplayerMenu);
 	}
 	private static async UniTask WaitForAsync(Func<bool> ready,string stage)
 	{
@@ -96,20 +96,18 @@ public static class SceneHelper
 
 	public static MapKey GetRecordingMapKey()
 	{
-		var loader=SceneSingleton<MapSettingsManager>.i?.MapLoader;
-		if(loader==null)throw new InvalidOperationException("Start a loaded mission before recording");
-		var loaded=loader.CurrentMap;
+		if(NativeCompat.LoadedMap==null)throw new InvalidOperationException("Start a loaded mission before recording");
+		var loaded=NativeCompat.CurrentMap;
 		var mission=MissionManager.CurrentMission?.MapKey??default;
 		if(!ReplayMapIdentity.TrySelectRecordingMap((byte)loaded.Type,loaded.Path,(byte)mission.Type,mission.Path,
-			(type,path)=>loader.CanLoad(new MapKey((MapKey.KeyType)type,path)),out var selectedType,out var selectedPath))
+			(type,path)=>NativeCompat.CanLoad(new MapKey((MapKey.KeyType)type,path)),out var selectedType,out var selectedPath))
 			throw new InvalidOperationException("The active mission has no available terrain key. Wait for it to finish loading before recording.");
 		return new MapKey((MapKey.KeyType)selectedType,selectedPath);
 	}
 	internal static void ValidateReplayMap(MapKey key)
 	{
-		var loader=NetworkManagerNuclearOption.i?.mapLoader;
-		if(loader==null)throw new IOException("Game map loader is unavailable");
-		if(!ReplayMapIdentity.IsExplicitTerrain((byte)key.Type,key.Path)||!loader.CanLoad(key))
+		if(NativeCompat.Maps==null)throw new IOException("Game map loader is unavailable");
+		if(!ReplayMapIdentity.IsExplicitTerrain((byte)key.Type,key.Path)||!NativeCompat.CanLoad(key))
 			throw new IOException(ReplayMapIdentity.LoadFailure("Map is unavailable",(byte)key.Type,key.Path,null));
 	}
 	private static IOException MapLoadFailure(string stage,MapKey key)
@@ -142,13 +140,12 @@ public static class SceneHelper
 			{
 				if(!manager.Server.Active||!manager.Client.Active||!ReferenceEquals(MissionManager.CurrentMission,mission))
 					throw MapLoadFailure("Mission was interrupted while loading",key);
-				var settings=SceneSingleton<MapSettingsManager>.i;
 				var level=NetworkSceneSingleton<LevelInfo>.i;
 				return !manager.stopping&&!NetworkManagerNuclearOption.IsLoadingScene&&MissionManager.IsRunning&&
 					manager.Server.LocalPlayer!=null&&manager.Server.LocalPlayer.SceneIsReady&&
-					CurrentSceneObject(NetworkSceneSingleton<Spawner>.i)&&CurrentSceneObject(settings)&&
+					CurrentSceneObject(NetworkSceneSingleton<Spawner>.i)&&CurrentSceneObject(NativeCompat.LoadedMap)&&
 					CurrentSceneObject(level)&&CurrentSceneObject(NetworkSceneSingleton<MissionManager>.i)&&
-					level.LoadedMapSettings!=null&&settings.MapLoader!=null&&key.Equals(settings.MapLoader.CurrentMap);
+					NativeCompat.IsCurrentMap(key);
 			},"mission readiness");
 			await UniTask.NextFrame();
 			if(!ReferenceEquals(MissionManager.CurrentMission,mission)||!MissionManager.IsRunning)
@@ -166,10 +163,10 @@ public static class SceneHelper
 
 	public static async UniTask<bool> LoadMapOnly(MapKey mapKey)
 	{
-		await UniTask.WaitUntil(() => NetworkManagerNuclearOption.i != null);
-		MapLoader mapLoader = NetworkManagerNuclearOption.i.mapLoader;
+		await UniTask.WaitUntil(() => NetworkManagerNuclearOption.i != null && NativeCompat.Maps != null);
+		MapLoader mapLoader = NativeCompat.Maps;
 		MapLoader.LoadResult result = await mapLoader.Load(mapKey);
-		if (result == MapLoader.LoadResult.ChangedScene || result == MapLoader.LoadResult.ChangedWorldPrefab || result == MapLoader.LoadResult.AlreadyLoaded)
+		if (result == MapLoader.LoadResult.ChangedScene || result == MapLoader.LoadResult.ChangedAdditive || result == MapLoader.LoadResult.AlreadyLoaded)
 		{
 			await UniTask.WaitUntil(() => NetworkSceneSingleton<Spawner>.i != null && NetworkSceneSingleton<LevelInfo>.i != null);
 			return true;

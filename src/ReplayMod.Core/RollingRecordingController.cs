@@ -1,3 +1,4 @@
+using ReplayMod.Misc;
 using System;
 using System.Threading.Tasks;
 using BepInEx.Configuration;
@@ -59,8 +60,7 @@ public sealed class RollingRecordingController : MonoBehaviour
             ReplayManager.i == null || ReplayManager.i.IsFailedReplayWorld || ReplayManager.i.GetState() == ModStates.Replay || !MissionManager.IsRunning ||
             MissionManager.CurrentMission == null || SceneSingleton<GameplayUI>.i == null)
             return false;
-        var settings = SceneSingleton<MapSettingsManager>.i;
-        return settings != null && settings.MapLoader != null && !string.IsNullOrEmpty(settings.MapLoader.CurrentMap.Path);
+        return NativeCompat.LoadedMap != null && !string.IsNullOrEmpty(NativeCompat.CurrentMap.Path);
     }
 
     public void SetEnabled(bool enabled)
@@ -139,7 +139,7 @@ public sealed class RollingRecordingController : MonoBehaviour
         if (manager.GetState() != ModStates.Idle || !IsUsableGameplay() || Time.unscaledTime < retryAfter)
         { pendingMission = null; pendingMap = null; return; }
         // Require two stable checks so network/map initialization can finish before the baseline is captured.
-        var currentMap = SceneSingleton<MapSettingsManager>.i;
+        var currentMap = NativeCompat.LoadedMap;
         if (!ReferenceEquals(pendingMission, MissionManager.CurrentMission) || !ReferenceEquals(pendingMap, currentMap))
         { pendingMission = MissionManager.CurrentMission; pendingMap = currentMap; return; }
         manager.NextRecordingIsRolling = true;

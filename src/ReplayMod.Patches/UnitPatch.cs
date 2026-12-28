@@ -1,3 +1,4 @@
+using ReplayMod.Misc;
 using System;
 using HarmonyLib;
 using UnityEngine;
@@ -9,10 +10,10 @@ public class UnitPatch
 {
 	public static Action<Unit, byte> onPartDetached;
 
-	[HarmonyPatch("DetachPart")]
+	[HarmonyPatch(nameof(Unit.BreakPart))]
 	[HarmonyPrefix]
-	public static void DetachPartPatch(Unit __instance, byte partID, Vector3 velocity, Vector3 relativePos)
+	public static void DetachPartPatch(Unit __instance, DamageableIndex partID, Vector3 velocity, Vector3 relativePos)
 	{
-		onPartDetached?.Invoke(__instance, partID);
+		onPartDetached?.Invoke(__instance, partID.ReplayId());
 	}
 }

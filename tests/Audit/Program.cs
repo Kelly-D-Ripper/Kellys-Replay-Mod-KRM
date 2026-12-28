@@ -129,23 +129,23 @@ Scene("native mission-running flag", HasProperty("MissionManager", "IsRunning", 
 Scene("native mission reference", HasProperty("MissionManager", "CurrentMission", "NuclearOption.SavedMission.Mission", true));
 Scene("native mission assignment", HasMethod("MissionManager", "SetMission", "System.Void", true, "NuclearOption.SavedMission.Mission", "System.Boolean"));
 Scene("native loaded map settings", HasProperty("LevelInfo", "LoadedMapSettings", "MapSettings", false));
-Scene("native map settings loader", HasFields("MapSettingsManager", false, ("MapLoader", "NuclearOption.SceneLoading.MapLoader")));
-Scene("native current map identity", HasProperty("NuclearOption.SceneLoading.MapLoader", "CurrentMap", "NuclearOption.SceneLoading.MapKey", false));
-Scene("native map-load result semantics", EnumValues("NuclearOption.SceneLoading.MapLoader/LoadResult", ("None", 0), ("InvalidKey", 1), ("Failed", 2), ("ChangedScene", 3), ("ChangedWorldPrefab", 4), ("AlreadyLoaded", 5)));
-Scene("native menu scene identities", HasFields("NuclearOption.SceneLoading.MapLoader", true, ("MainMenu", "System.String"), ("MultiplayerMenu", "System.String")));
+Scene("native map loader asset and key resolution", HasProperty("NuclearOption.SceneLoading.MapLoader", "i", "NuclearOption.SceneLoading.MapLoader", true) && HasMethod("NuclearOption.SceneLoading.MapLoader", "TryResolveKey", "System.Boolean", false, "NuclearOption.SceneLoading.MapKey", "NuclearOption.SceneLoading.MapDetails&"));
+Scene("native current map identity", HasProperty("NuclearOption.SceneLoading.MapLoader", "CurrentDetails", "NuclearOption.SceneLoading.MapDetails", false) && HasFields("NuclearOption.SceneLoading.MapDetails", false, ("JsonKey", "NuclearOption.SceneLoading.MapKey")));
+Scene("native map-load result semantics", EnumValues("NuclearOption.SceneLoading.MapLoader/LoadResult", ("Failed", 0), ("ChangedScene", 1), ("ChangedAdditive", 2), ("AlreadyLoaded", 3)));
+Scene("native menu scene identities", HasFields("NuclearOption.SceneLoading.MapLoader", false, ("MainMenu", "System.String"), ("MultiplayerMenu", "System.String")));
 Scene("native network server activity", HasProperty("Mirage.NetworkServer", "Active", "System.Boolean", false));
 Scene("native network client activity", HasProperty("Mirage.NetworkClient", "Active", "System.Boolean", false));
 Scene("native host local player", HasProperty("Mirage.NetworkServer", "LocalPlayer", "Mirage.INetworkPlayer", false));
 Scene("native host player scene readiness", HasProperty("Mirage.INetworkPlayer", "SceneIsReady", "System.Boolean", false));
 Scene("native scene singleton slots", HasFields("SceneSingleton`1", true, ("i", "T")) && HasFields("NetworkSceneSingleton`1", true, ("i", "T")));
 Scene("Unity active scene getter", HasMethod("UnityEngine.SceneManagement.SceneManager", "GetActiveScene", "UnityEngine.SceneManagement.Scene", true));
-Scene("Unity scene validity and generation", HasMethod("UnityEngine.SceneManagement.Scene", "IsValid", "System.Boolean", false) && HasProperty("UnityEngine.SceneManagement.Scene", "handle", "System.Int32", false) && HasProperty("UnityEngine.SceneManagement.Scene", "isLoaded", "System.Boolean", false));
+Scene("Unity scene validity and generation", HasMethod("UnityEngine.SceneManagement.Scene", "IsValid", "System.Boolean", false) && HasProperty("UnityEngine.SceneManagement.Scene", "handle", "UnityEngine.SceneManagement.SceneHandle", false) && HasProperty("UnityEngine.SceneManagement.Scene", "isLoaded", "System.Boolean", false));
 Scene("Unity object scene ownership", HasProperty("UnityEngine.GameObject", "scene", "UnityEngine.SceneManagement.Scene", false));
 Console.WriteLine($"Scene lifecycle API audit: {sceneContracts} contracts, {sceneChecks-sceneContracts} failures");
 
 int aircraftContracts = 0, aircraftChecks = 0;
 Aircraft("native aircraft gear and controls", HasFields("Aircraft", false, ("gearDeployed", "System.Boolean"), ("gearState", "LandingGear/GearState"), ("controlInputs", "ControlInputs")));
-Aircraft("native aircraft part ordering", HasFields("Unit", false, ("partLookup", "System.Collections.Generic.List`1<UnitPart>")) && HasFields("UnitPart", false, ("id", "System.Byte"), ("attachInfo", "UnitPart/AttachInfo")) && HasFields("UnitPart/AttachInfo", false, ("parentPart", "UnitPart")));
+Aircraft("native aircraft part ordering", HasFields("Unit", false, ("partLookup", "System.Collections.Generic.List`1<UnitPart>")) && HasFields("UnitPart", false, ("id", "DamageableIndex"), ("attachInfo", "UnitPart/AttachInfo")) && HasFields("UnitPart/AttachInfo", false, ("ParentPart", "UnitPart")));
 Aircraft("native detached part predicate", HasMethod("UnitPart", "IsDetached", "System.Boolean", false));
 Aircraft("native gear state enum", EnumValues("LandingGear/GearState", ("Uninitialized", 0), ("LockedRetracted", 1), ("LockedExtended", 2), ("Retracting", 3), ("Extending", 4)));
 Aircraft("native immediate gear setter", HasMethod("Aircraft", "SetGear", "System.Void", false, "LandingGear/GearState"));
@@ -191,7 +191,7 @@ Vfx("Unity native material fade lookup",HasMethod("UnityEngine.Material","HasPro
 Vfx("Unity property block fade preservation",HasProperty("UnityEngine.MaterialPropertyBlock","isEmpty","System.Boolean",false)&&HasMethod("UnityEngine.MaterialPropertyBlock","GetVector","UnityEngine.Vector4",false,"System.Int32")&&HasMethod("UnityEngine.MaterialPropertyBlock","SetVector","System.Void",false,"System.Int32","UnityEngine.Vector4"));
 Vfx("Unity per-renderer and per-material property blocks",HasMethod("UnityEngine.Renderer","GetPropertyBlock","System.Void",false,"UnityEngine.MaterialPropertyBlock")&&HasMethod("UnityEngine.Renderer","GetPropertyBlock","System.Void",false,"UnityEngine.MaterialPropertyBlock","System.Int32")&&HasMethod("UnityEngine.Renderer","SetPropertyBlock","System.Void",false,"UnityEngine.MaterialPropertyBlock","System.Int32"));
 Vfx("Unity shared material identity accessor",HasProperty("UnityEngine.Renderer","sharedMaterials","UnityEngine.Material[]",false));
-Vfx("native distant fragment spawn lifetime guard",HasFields("UnitPart",false,("fragmented","System.Boolean"))&&HasMethod("AeroPart","SpawnFragments","System.Void",false)&&HasMethod("AeroPart","Detach","System.Void",false,"UnityEngine.Vector3","UnityEngine.Vector3"));
+Vfx("native distant fragment spawn lifetime guard",HasFields("UnitPart",false,("fragmented","System.Boolean"))&&HasMethod("AeroPart","SpawnFragments","System.Void",false)&&HasMethod("AeroPart","Break","System.Void",false,"UnityEngine.Vector3","UnityEngine.Vector3"));
 Console.WriteLine($"VFX API audit: {vfxContracts} contracts, {vfxChecks-vfxContracts} failures");
 int gunContracts=0,gunChecks=0;
 Gun("native gun firing entry points",HasMethod("Gun","SpawnBullet","System.Void",false,"System.Single")&&
@@ -204,7 +204,7 @@ Gun("native resolved projectile fields",HasFields("BulletSim",false,("owner","Un
 Gun("native gun station and complex-part identity",HasFields("Unit",false,("weaponStations","System.Collections.Generic.List`1<WeaponStation>"),("partLookup","System.Collections.Generic.List`1<UnitPart>"))&&
     HasFields("WeaponStation",false,("Weapons","System.Collections.Generic.List`1<Weapon>"),("Number","System.Byte"))&&
     HasFields("Weapon",false,("attachedUnit","Unit"),("hardpoint","Hardpoint"))&&HasFields("Hardpoint",false,("part","UnitPart"))&&
-    HasFields("UnitPart",false,("id","System.Byte"),("parentUnit","Unit"))&&HasFields("WeaponInfo",false,("weaponName","System.String")));
+    HasFields("UnitPart",false,("id","DamageableIndex"),("parentUnit","Unit"))&&HasFields("WeaponInfo",false,("weaponName","System.String")));
 Gun("native burst sound state and loop maintenance",HasMethod("Gun","ShotSound","System.Void",false)&&HasMethod("Gun","LoopSounds","System.Void",false)&&
     HasFields("Gun",false,("sources","UnityEngine.AudioSource[]"),("recoilSound","UnityEngine.AudioSource"),("muzzleParticles","UnityEngine.ParticleSystem[]"),("fireInterval","System.Single"))&&
     HasFields("Weapon",false,("lastFired","System.Single")));

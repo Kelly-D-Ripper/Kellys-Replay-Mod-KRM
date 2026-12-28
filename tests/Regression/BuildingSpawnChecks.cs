@@ -23,14 +23,14 @@ public static class BuildingSpawnChecks
             Require(ReplaySpawnPolicy.CanSpawnWithoutFaction(false,false,true,ReplaySpawnPolicy.NoFaction),"neutral munitions pallet");
             foreach(string faction in new[]{null,"","No faction","no faction ","missing mod faction","FactionA"})
                 Require(!ReplaySpawnPolicy.CanSpawnWithoutFaction(false,false,true,faction),"missing or named ownership is not invented");
-            Require(!ReplaySpawnPolicy.CanSpawnWithoutFaction(false,false,false,ReplaySpawnPolicy.NoFaction),"pilots and unknown definitions remain guarded");
+            Require(!ReplaySpawnPolicy.CanSpawnWithoutFaction(false,false,false,ReplaySpawnPolicy.NoFaction),"unknown definitions remain guarded");
         });
         Test("explicit neutral vehicle routes preserve neutral ownership", () =>
         {
             Require(ReplaySpawnPolicy.CanSpawnWithoutFaction(false,false,false,ReplaySpawnPolicy.NoFaction,true),"native neutral vehicle route");
             foreach(string faction in new[]{null,"","No faction","no faction ","missing mod faction","FactionA"})
                 Require(!ReplaySpawnPolicy.CanSpawnWithoutFaction(false,false,false,faction,true),"unknown named factions remain errors");
-            Require(!ReplaySpawnPolicy.CanSpawnWithoutFaction(false,false,false,ReplaySpawnPolicy.NoFaction),"unknown and pilot routes stay protected");
+            Require(!ReplaySpawnPolicy.CanSpawnWithoutFaction(false,false,false,ReplaySpawnPolicy.NoFaction),"unknown routes stay protected");
         });
         Test("legacy neutral pallet spawn survives event serialization", () =>
         {

@@ -124,7 +124,7 @@ public partial class UnitController
             tracer.Setup(e.position.ToLocalPosition(), e.velocity.sqrMagnitude > 0 ? Quaternion.LookRotation(e.velocity) : Quaternion.identity,
                 new Vector3(e.tracerSize, e.tracerSize, e.velocity.magnitude * Time.fixedDeltaTime), e.color);
         }
-        var bullet = new BulletSim.Bullet(e.velocity, tracer, e.life, false, e.explosive, null)
+        var bullet = new BulletSim.Bullet(e.velocity, tracer, e.life, false, e.explosive, null, PersistentID.None)
         { position = e.position, impacted = e.impacted, reliability = e.reliability };
         sim.bullets.Add(bullet);
     }

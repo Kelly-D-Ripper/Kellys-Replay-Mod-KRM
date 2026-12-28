@@ -140,13 +140,13 @@ public partial class Player : MonoBehaviour
         loadingToken.ThrowIfCancellationRequested();
         // The recording header only knows what existed when capture began.
         // Later spawns must be checked too, before replacing the current scene.
-        var missingUnits=recordedUnits.Where(key=>!Encyclopedia.Lookup.ContainsKey(key)).OrderBy(key=>key,StringComparer.Ordinal).ToArray();
-        if(missingUnits.Length>0)
-            throw new InvalidDataException("Replay requires missing unit definitions: "+string.Join(", ",missingUnits.Take(20))+(missingUnits.Length>20?" (and "+(missingUnits.Length-20)+" more)":""));
+        ReplayUnitDefinitions.RequireBeforeLoad(recordedUnits,_key);
         openingStage="loading the recorded terrain";
         if(!await SceneHelper.LoadSceneAsync(_key,Path.GetFileName(_path),loadingToken))
             throw new IOException("The replay map could not be loaded");
         loadingToken.ThrowIfCancellationRequested();
+        ReplayUnitDefinitions.CaptureLoadedMap();
+        ReplayUnitDefinitions.RequireLoaded(recordedUnits);
         _unitCotroller=new UnitController(_key);
         ConfigureMotionSmoothing();
         openingStage="preparing the replay world";
@@ -313,7 +313,7 @@ public partial class Player : MonoBehaviour
             _buffer?.ClearAndReturnToPool();ReturnQueues();
             _binaryReader?.Dispose();_binaryReader=null;_fileStream?.Dispose();_fileStream=null;
             _lifetimeCts?.Dispose();_lifetimeCts=null;
-            _checkpoints?.Dispose();_checkpoints=null;
+            _checkpoints?.Dispose();_checkpoints=null;ReplayUnitDefinitions.Clear();
             _cameraLifetimes.Clear();
             _seekTarget=null;_seekPhase=string.Empty;_hasSeekPose=false;
         }

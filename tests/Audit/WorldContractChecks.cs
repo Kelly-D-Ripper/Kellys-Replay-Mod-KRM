@@ -19,15 +19,15 @@ public static class WorldContractChecks
             Method("Hangar","OpenDoors","Cysharp.Threading.Tasks.UniTask") && Method("Hangar","CloseDoors","Cysharp.Threading.Tasks.UniTask"));
         Check("hangar direct geometry and lighting application",Method("HangarDoor","Move","System.Void","System.Single") && Method("HangarLighting","Enable","System.Void","System.Boolean"));
         Check("level recorded environment field contract",Fields("LevelInfo",false,("timeOfDay","System.Single"),("timeFactor","System.Single"),("conditions","System.Single"),("cloudHeight","System.Single"),
-            ("windVelocity","UnityEngine.Vector3"),("windOffset","UnityEngine.Vector3"),("windSpeed","System.Single"),("windTurbulence","System.Single"),("windMainHeading","System.Single"),("windRandomArc","System.Single"),
+            ("windVelocity","UnityEngine.Vector3"),("windOffset","UnityEngine.Vector3"),("windSpeed","System.Single"),("windTurbulence","System.Single"),("windPrevailingHeading","System.Single"),("windRandomRange","System.Single"),("windTargetSpeed","System.Single"),
             ("moonPhase","System.Nullable`1<System.Single>"),("cloudLayer","CloudLayer")));
-        Check("level weather native presentation setters",Method("LevelInfo","SetWindSpeed","System.Void","System.Single") && Method("LevelInfo","SetWindHeading","System.Void","System.Single") &&
+        Check("level weather native presentation setters",Method("LevelInfo","SetWindSpeed","System.Void","System.Single","System.Single") && Method("LevelInfo","SetWindHeading","System.Void","System.Single","System.Single") && Method("LevelInfo","UpdateWindHeading","System.Void","System.Single") &&
             Method("LevelInfo","GetWindHeading","System.Single") && Method("LevelInfo","SetWindTurbulence","System.Void","System.Single") && Method("LevelInfo","SetMoonPhase","System.Void","System.Single"));
         Check("level recorded state property setters",new[]{("set_Networkconditions","System.Single"),("set_NetworkcloudHeight","System.Single"),("set_NetworktimeOfDay","System.Single"),
             ("set_NetworkwindSpeed","System.Single"),("set_NetworkwindVelocity","UnityEngine.Vector3"),("set_NetworkmoonPhase","System.Nullable`1<System.Single>")}.All(x=>Method("LevelInfo",x.Item1,"System.Void",x.Item2)));
         Check("level lighting and cloud shadow phase presentation",Method("LevelInfo","UpdateTimeOfDayLighting","System.Void","System.Boolean") && Method("LevelInfo","UpdateSkybox","System.Void","System.Boolean") &&
             Method("LevelInfo","SetCookie","System.Void","UnityEngine.Texture2D","System.Single","UnityEngine.Vector2"));
-        Check("cloud actual scroll phase and native material ownership",Fields("CloudLayer",false,("windDisplacement","UnityEngine.Vector2"),("layerMaterial","UnityEngine.Material"),("weatherSets","WeatherSet[]"),
+        Check("cloud actual scroll phase and native material ownership",Fields("CloudLayer",false,("windDisplacement","UnityEngine.Vector2"),("layerMaterial","UnityEngine.Material"),
             ("currentWeatherSet","WeatherSet"),("densityMapScale","System.Single")) && Fields("CloudLayer",true,("id_CloudsOriginOffset","System.Int32")) && Fields("WeatherSet",false,("cookies","UnityEngine.Texture2D[]")));
         Check("cloud native weather refresh",Method("CloudLayer","UpdateWeatherSets","System.Void") && types.TryGetValue("Datum",out var datum) &&
             datum.Properties.Any(p=>p.Name=="originPosition" && p.PropertyType.FullName=="UnityEngine.Vector3" && p.GetMethod?.IsStatic==true));

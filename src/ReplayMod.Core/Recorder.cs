@@ -1,3 +1,4 @@
+using ReplayMod.Misc;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -23,7 +24,7 @@ public partial class Recorder : MonoBehaviour
 	private RollingReplayBuffer _rolling;
 	private object _recordingMission;
 	private object _recordingRunner;
-	private MapSettingsManager _recordingMap;
+	private MapSettings _recordingMap;
 	private int _rollingSaveInProgress;
 	private Task _rollingWriteTask;
 	private TaskCompletionSource<Task> _rollingDeferredStart;
@@ -40,7 +41,7 @@ public partial class Recorder : MonoBehaviour
 	public string LastSaveNotice {get;private set;}="";
 	public string CaptureIssueNotice => CaptureFailureCount>0?" Some replay details may be missing; export logs for support.":"";
 	public bool SessionValid => MissionManager.IsRunning && _recordingMap != null &&
-		ReferenceEquals(_recordingMap, SceneSingleton<MapSettingsManager>.i) &&
+		ReferenceEquals(_recordingMap, NativeCompat.LoadedMap) &&
 		ReferenceEquals(_recordingMission, MissionManager.CurrentMission) &&
 		ReferenceEquals(_recordingRunner, MissionManager.Runner);
 	public void SetRollingWindow(int seconds) => _rolling?.SetWindow(Math.Max(30, Math.Min(300, seconds)), _virtualTime);
@@ -168,7 +169,7 @@ public partial class Recorder : MonoBehaviour
 			CaptureFailureCount++;Plugin.SafeLogWarning("Replay unit ID was reused before initialization: #"+id.Id);
 			DiscardPendingUnitRegistration(id);pending=null;
 		}
-		if((unit.definition==null||unit is Aircraft waiting&&(waiting.loadout==null||waiting.loadout.weapons==null))&&!allowFallback)
+		if((unit.definition==null||unit is Aircraft waiting&&(waiting.loadout==null||waiting.loadout.mounts==null))&&!allowFallback)
 		{
 			if(pending==null)
 				_pendingUnitRegistrations[id]=new PendingUnitRegistration{unit=unit,since=Time.realtimeSinceStartup};
@@ -233,11 +234,11 @@ public partial class Recorder : MonoBehaviour
 			spawnEvent.liveryId = aircraft.LiveryKey.Id;
 			spawnEvent.liveryIndex = aircraft.LiveryKey.Index;
 			spawnEvent.liveryType = aircraft.LiveryKey.Type;
-			if(aircraft.loadout?.weapons!=null)spawnEvent.weapons=new List<WeaponMount>(aircraft.loadout.weapons);
+			if(aircraft.loadout?.mounts!=null)spawnEvent.weapons=aircraft.loadout.mounts.Select(mount=>mount.WeaponMount).ToList();
 			else
 			{
 				var sets=aircraft.weaponManager?.hardpointSets;
-				spawnEvent.weapons=sets==null?new List<WeaponMount>():sets.Select(set=>set?.weaponMount).ToList();
+				spawnEvent.weapons=sets==null?new List<WeaponMount>():sets.Select(set=>set?.mount.WeaponMount).ToList();
 				CaptureFailureCount++;
 				Plugin.SafeLogWarning("Aircraft loadout was not ready; replay used available hardpoint data for "+unit.definition.jsonKey+". Some stores may be missing.");
 			}
@@ -293,7 +294,7 @@ public partial class Recorder : MonoBehaviour
 		{
 			if(!_pendingUnitRegistrations.TryGetValue(id,out var pending))continue;
 			if(pending.unit==null){DiscardPendingUnitRegistration(id);CaptureFailureCount++;Plugin.SafeLogWarning("A unit disappeared before its replay spawn could be captured: #"+id.Id);continue;}
-			bool ready=pending.unit.definition!=null&&(!(pending.unit is Aircraft a)||a.loadout?.weapons!=null);
+			bool ready=pending.unit.definition!=null&&(!(pending.unit is Aircraft a)||a.loadout?.mounts!=null);
 			bool expired=force||Time.realtimeSinceStartup-pending.since>=.25f;
 			if(!ready&&!expired)continue;
 			try{RegisterUnitWhenReady(pending.unit,id,expired);}
@@ -506,7 +507,7 @@ public partial class Recorder : MonoBehaviour
 	{
 		if (!_acceptEvents || part == null || part.parentUnit == null) return;
 		var e = ReplayEventFactory.GetEvent<PartDamageEvent>();
-		e.Time = _virtualTime; e.unitId = part.parentUnit.persistentID.Id; e.partId = part.id;
+		e.Time = _virtualTime; e.unitId = part.parentUnit.persistentID.Id; e.partId = part.ReplayId();
 		e.hitPoints = part.hitPoints; e.pierce = pierce; e.blast = blast; e.fire = fire; e.impact = impact;
 		QueueEventForUnit(part.parentUnit,e);
 	}
@@ -655,8 +656,7 @@ public partial class Recorder : MonoBehaviour
 			}
 			if(!ReplayRecordingRecovery.TryBeginRecording())throw new InvalidOperationException("Wait for recording recovery or a pending file save to finish");
 			_recordingReservation=true;
-			if (mapPrefabName == "UnknownMap" || !MissionManager.IsRunning || SceneSingleton<MapSettingsManager>.i == null ||
-				SceneSingleton<MapSettingsManager>.i.MapLoader == null)
+			if (mapPrefabName == "UnknownMap" || !MissionManager.IsRunning || NativeCompat.LoadedMap == null)
 			{
 				throw new InvalidOperationException("Start a mission before recording");
 			}
@@ -671,7 +671,7 @@ public partial class Recorder : MonoBehaviour
 			_currentMapKey = ReplayMod.Misc.SceneHelper.GetRecordingMapKey();
 			_recordingMission = MissionManager.CurrentMission;
 			_recordingRunner = MissionManager.Runner;
-			_recordingMap = SceneSingleton<MapSettingsManager>.i;
+			_recordingMap = NativeCompat.LoadedMap;
 			_recordWriter=rollingSeconds>0?null:new RecoverableReplayWriter(filePath);
 			_eventCount = 0;
 			Subscribe();

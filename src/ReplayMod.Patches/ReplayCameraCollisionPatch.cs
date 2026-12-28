@@ -21,13 +21,13 @@ public static class ReplayCameraCollision
         return Physics.Linecast(start, end, out hit, mask);
     }
 
-    public static float SeaFloor() => Bypass ? float.NegativeInfinity : Datum.LocalSeaY;
+    public static Vector3 WaterSurface(Vector3 position) => Bypass ? Vector3.negativeInfinity : WaterManager.GetPositionOnWater(position);
 
     public static IEnumerable<CodeInstruction> Rewrite(IEnumerable<CodeInstruction> instructions, MethodBase original)
     {
         var code = instructions.ToList();
         var nativeCast = AccessTools.Method(typeof(Physics), "Linecast", new[] { typeof(Vector3), typeof(Vector3), typeof(RaycastHit).MakeByRefType(), typeof(int) });
-        var nativeSea = AccessTools.PropertyGetter(typeof(Datum), "LocalSeaY");
+        var nativeSea = AccessTools.Method(typeof(WaterManager), nameof(WaterManager.GetPositionOnWater), new[] { typeof(Vector3) });
         var casts = code.Where(i => i.Calls(nativeCast)).ToArray();
         var seas = code.Where(i => i.Calls(nativeSea)).ToArray();
         bool free = original.DeclaringType == typeof(CameraFreeState);
@@ -41,7 +41,7 @@ public static class ReplayCameraCollision
         if (free)
         {
             seas[0].opcode = OpCodes.Call;
-            seas[0].operand = AccessTools.Method(typeof(ReplayCameraCollision), nameof(SeaFloor));
+            seas[0].operand = AccessTools.Method(typeof(ReplayCameraCollision), nameof(WaterSurface));
         }
         return code;
     }

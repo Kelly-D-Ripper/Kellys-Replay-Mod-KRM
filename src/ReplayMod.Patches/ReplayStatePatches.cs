@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Reflection;
+using Cysharp.Threading.Tasks;
 using HarmonyLib;
 using ReplayMod.Core;
 
@@ -28,10 +29,16 @@ public static class ReplayBlastDamagePatch
     [HarmonyPrefix] public static bool Prefix() => !ReplayRuntime.IsPlayback;
 }
 
-[HarmonyPatch(typeof(Aircraft), "CheckPhysicsLod")]
+// Native code gives nearby aircraft full part physics, which unparents their
+// parts and lets them collide. Replay poses need the simple, merged aircraft.
+[HarmonyPatch(typeof(Aircraft), nameof(Aircraft.SetPhysicsMode))]
 public static class ReplayPhysicsLodPatch
 {
-    [HarmonyPrefix] public static bool Prefix() => !ReplayRuntime.IsPlayback;
+    [HarmonyPrefix] public static bool Prefix(ref UniTask __result)
+    {
+        if (!ReplayRuntime.IsPlayback) return true;
+        __result = UniTask.CompletedTask; return false;
+    }
 }
 
 [HarmonyPatch(typeof(LandingGear), "FixedUpdate")]
