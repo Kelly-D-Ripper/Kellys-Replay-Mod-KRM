@@ -35,6 +35,7 @@ public partial class Recorder : MonoBehaviour
 	public long RollingBytes => _rolling?.Bytes ?? 0;
 	public bool RollingMemoryLimited => _rolling?.MemoryLimited ?? false;
 	public bool IsRecording => _acceptEvents;
+	public double RecordedSeconds => _virtualTime;
 	public string RecordingFailure => _recordWriter?.Failure;
 	public string RecordingPath => _recordWriter?.PartialPath;
 	public long RecordingQueuedBytes => _recordWriter?.QueuedBytes??0;

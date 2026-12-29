@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Threading;
 using ReplayMod.Events;
 using ReplayMod.Events.ConcreteEvents;
 
@@ -18,9 +19,9 @@ public static class ReplayIntegrityCheck
 {
     // Check the same framed events, CRCs, timestamps and completion count used
     // by playback. This cannot prove that the recorder captured every scene event.
-    public static string Check(string path)=>Inspect(path,false).Message;
+    public static string Check(string path,CancellationToken token=default)=>Inspect(path,false,token).Message;
 
-    public static ReplayInspectionResult Inspect(string path,bool collectUnits=true)
+    public static ReplayInspectionResult Inspect(string path,bool collectUnits=true,CancellationToken token=default)
     {
         using var file=new FileStream(path,FileMode.Open,FileAccess.Read,FileShare.Read,65536);
         using var reader=new BinaryReader(file);
@@ -30,7 +31,7 @@ public static class ReplayIntegrityCheck
         var validation=new ReplayTimelineValidation(header.Duration,header.EventCount,header.Format<3);
         while(file.Position<file.Length)
         {
-            IReplayEvent e=null;
+            token.ThrowIfCancellationRequested();IReplayEvent e=null;
             try
             {
                 e=ReplayRecordTransport.ReadEvent(reader,header.Format);validation.Add(e.Time,e is UpdateTurretEvent);

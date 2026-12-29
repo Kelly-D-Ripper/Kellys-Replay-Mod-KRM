@@ -11,7 +11,15 @@ public static class ReplayRecordTransport
 {
     public const int MaximumEventBytes=8*1024*1024;
     public const int FrameHeaderBytes=8;
+    internal const int MinimumBodyBytes=9;
+    // Running totals for the memory log; they never affect encoding.
+    private static long encodedEvents,decodedEvents;
+    public static long EncodedEvents=>System.Threading.Interlocked.Read(ref encodedEvents);
+    public static long DecodedEvents=>System.Threading.Interlocked.Read(ref decodedEvents);
     private static readonly uint[] crcTable=CreateCrcTable();
+    private static readonly bool[] knownTypes=CreateKnownTypes();
+    [ThreadStatic] private static ReplayFrameBuffer sharedFrame;
+    [ThreadStatic] private static ReplayEncodeBuffer sharedEncoder;
     public static uint Crc32(byte[] bytes,int offset,int count)
     {
         uint crc=uint.MaxValue;
@@ -22,6 +30,13 @@ public static class ReplayRecordTransport
     {
         var result=new uint[256];for(uint n=0;n<256;n++){uint value=n;for(int bit=0;bit<8;bit++)value=(value&1)!=0?0xedb88320u^(value>>1):value>>1;result[n]=value;}return result;
     }
+    private static bool[] CreateKnownTypes()
+    {
+        var result=new bool[256];foreach(EventType type in Enum.GetValues(typeof(EventType)))if((int)type>0&&(int)type<256)result[(int)type]=true;return result;
+    }
+    // Little endian, matching BinaryWriter.
+    internal static void WriteUInt32(byte[] bytes,int offset,uint value)
+    {bytes[offset]=(byte)value;bytes[offset+1]=(byte)(value>>8);bytes[offset+2]=(byte)(value>>16);bytes[offset+3]=(byte)(value>>24);}
     public static byte[] Frame(byte[] body)
     {
         if(body==null||body.Length<9||body.Length>MaximumEventBytes)throw new InvalidDataException("Replay event frame size is outside its limit");
@@ -37,10 +52,11 @@ public static class ReplayRecordTransport
         if(Crc32(body,0,body.Length)!=expected)throw new InvalidDataException("Replay event checksum mismatch");
         ValidateEnvelope(body);return body;
     }
-    public static double ValidateEnvelope(byte[] body)
+    public static double ValidateEnvelope(byte[] body)=>ValidateEnvelope(body,0,body?.Length??0);
+    internal static double ValidateEnvelope(byte[] bytes,int offset,int count)
     {
-        if(body==null||body.Length<9||body.Length>MaximumEventBytes||body[0]==0||!Enum.IsDefined(typeof(EventType),(int)body[0]))throw new InvalidDataException("Unknown or incomplete replay event frame");
-        double time=BitConverter.ToDouble(body,1);
+        if(bytes==null||count<MinimumBodyBytes||count>MaximumEventBytes||!knownTypes[bytes[offset]])throw new InvalidDataException("Unknown or incomplete replay event frame");
+        double time=BitConverter.ToDouble(bytes,offset+1);
         if(double.IsNaN(time)||double.IsInfinity(time)||time<0||time>ReplayRecordingHeader.MaximumDurationSeconds)throw new InvalidDataException("Replay event has an invalid timestamp (maximum duration is seven days)");
         return time;
     }
@@ -53,32 +69,49 @@ public static class ReplayRecordTransport
             if(type==EventType.MissileMountState)throw new InvalidDataException("Missile mount state requires replay format 12");
             return ReplayEventFactory.CreateAndRead(type,reader);
         }
-        return DecodeBody(ReadBody(reader),format);
+        var frame=sharedFrame??(sharedFrame=new ReplayFrameBuffer());
+        frame.Read(reader);return frame.Decode(format);
     }
     public static IReplayEvent DecodeBody(byte[] body,byte? format=null)
     {
-        ValidateEnvelope(body);IReplayEvent result=null;
-        using(var stream=new MemoryStream(body,false))using(var input=new ReplayFrameReader(stream,Encoding.UTF8))
-        {
-            try
-            {
-                var kind=(EventType)input.ReadByte();double time=input.ReadDouble();
-                result=ReplayEventFactory.CreateAndRead(kind,input);
-                if(format.HasValue&&format.Value<11&&result is ReplayMod.Events.ConcreteEvents.EngineCoreStateEvent)
-                    throw new InvalidDataException("Engine core state requires replay format 11");
-                if(format.HasValue&&format.Value<12&&result is ReplayMod.Events.ConcreteEvents.MissileMountStateEvent)
-                    throw new InvalidDataException("Missile mount state requires replay format 12");
-                if(result.Time!=time)throw new InvalidDataException("Replay event timestamp does not match its transport frame");
-                if(stream.Position!=stream.Length)throw new InvalidDataException("Replay event frame contains trailing data");
-                return result;
-            }
-            catch{if(result!=null)ReplayEventFactory.Return(result);throw;}
-        }
+        ValidateEnvelope(body);
+        using(var stream=new MemoryStream(body,false))using(var input=new ReplayFrameReader(stream,Encoding.UTF8))return DecodeFrame(stream,input,format);
     }
-    public static byte[] EncodeEvent(IReplayEvent value)
+    // The stream is positioned at a validated body that fills the rest of it.
+    internal static IReplayEvent DecodeFrame(MemoryStream stream,ReplayFrameReader input,byte? format)
     {
-        using(var stream=new LimitedEventStream())using(var writer=new BinaryWriter(stream,Encoding.UTF8,true))
-        {writer.Write((byte)value.EventType);writer.Write(value.Time);value.Write(writer);writer.Flush();byte[] body=stream.ToArray();ValidateEnvelope(body);return Frame(body);}
+        System.Threading.Interlocked.Increment(ref decodedEvents);
+        IReplayEvent result=null;
+        try
+        {
+            var kind=(EventType)input.ReadByte();double time=input.ReadDouble();
+            result=ReplayEventFactory.CreateAndRead(kind,input);
+            if(format.HasValue&&format.Value<11&&result is ReplayMod.Events.ConcreteEvents.EngineCoreStateEvent)
+                throw new InvalidDataException("Engine core state requires replay format 11");
+            if(format.HasValue&&format.Value<12&&result is ReplayMod.Events.ConcreteEvents.MissileMountStateEvent)
+                throw new InvalidDataException("Missile mount state requires replay format 12");
+            if(result.Time!=time)throw new InvalidDataException("Replay event timestamp does not match its transport frame");
+            if(stream.Position!=stream.Length)throw new InvalidDataException("Replay event frame contains trailing data");
+            return result;
+        }
+        catch{if(result!=null)ReplayEventFactory.Return(result);throw;}
+    }
+    public static byte[] EncodeEvent(IReplayEvent value)=>EncodeShared(value).ToArray();
+    // The returned frame belongs to this thread and is overwritten by its next
+    // encoded event. Callers must copy it before returning.
+    internal static ReplayEncodeBuffer EncodeShared(IReplayEvent value)
+    {
+        System.Threading.Interlocked.Increment(ref encodedEvents);
+        var buffer=sharedEncoder??(sharedEncoder=new ReplayEncodeBuffer(Encoding.UTF8,FrameHeaderBytes+(long)MaximumEventBytes));
+        try
+        {
+            var writer=buffer.Begin();writer.Write(0L);
+            writer.Write((byte)value.EventType);writer.Write(value.Time);value.Write(writer);writer.Flush();
+            byte[] bytes=buffer.Bytes;int size=buffer.Length-FrameHeaderBytes;ValidateEnvelope(bytes,FrameHeaderBytes,size);
+            WriteUInt32(bytes,0,(uint)size);WriteUInt32(bytes,4,Crc32(bytes,FrameHeaderBytes,size));
+            return buffer;
+        }
+        catch{buffer.Reset();throw;}
     }
     public static byte[] FrameLegacyEvent(byte[] raw)
     {
@@ -94,11 +127,5 @@ public static class ReplayRecordTransport
             }
             finally{ReplayEventFactory.Return(value);}
         }
-    }
-    private sealed class LimitedEventStream:MemoryStream
-    {
-        private void Require(int count){if(count<0||Position+count>MaximumEventBytes)throw new InvalidDataException("Replay event exceeds the frame limit");}
-        public override void Write(byte[] buffer,int offset,int count){Require(count);base.Write(buffer,offset,count);}
-        public override void WriteByte(byte value){Require(1);base.WriteByte(value);}
     }
 }

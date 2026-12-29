@@ -123,6 +123,12 @@ public class ReplayManager : MonoBehaviour
 		}
 		HandleInputs();
 	}
+	// Called again each second until the recording has ended.
+	public void StopRecordingForMemory()
+	{
+		if(IsTransitioning||_handlingRecordingFailure||_currentState!=ModStates.Record)return;
+		_handlingRecordingFailure=true;_ = HandleRecordingFailure("the game's memory clean-up stopped working. Restart the game before recording again");
+	}
 	private async Task HandleRecordingFailure(string reason)
 	{
 		try { await SwitchState(ModStates.Idle); SetStatus("Recording stopped: "+reason+". Open the studio ("+ConfigManager.StudioHotkeyLabel+") and export logs before trying again."); }
@@ -187,6 +193,8 @@ public class ReplayManager : MonoBehaviour
 		try
 		{
 			if (newState == _currentState) return;
+			if(newState==ModStates.Record&&ReplayMemoryGuard.Blocked)
+				throw new InvalidOperationException(ReplayMemoryGuard.BlockedMessage+".");
 			if(newState==ModStates.Record&&ReplayRecordingRecovery.IsBusy)
 				throw new InvalidOperationException("Wait for recording recovery to finish before starting a recording.");
 			var previous = _currentState;

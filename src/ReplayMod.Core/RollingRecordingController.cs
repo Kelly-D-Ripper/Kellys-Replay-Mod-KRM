@@ -138,6 +138,8 @@ public sealed class RollingRecordingController : MonoBehaviour
         }
         if (manager.GetState() != ModStates.Idle || !IsUsableGameplay() || Time.unscaledTime < retryAfter)
         { pendingMission = null; pendingMap = null; return; }
+        if (ReplayMemoryGuard.Blocked)
+        { retryAfter = Time.unscaledTime + 30; SetNotice(ReplayMemoryGuard.BlockedMessage + ".", 8); return; }
         // Require two stable checks so network/map initialization can finish before the baseline is captured.
         var currentMap = NativeCompat.LoadedMap;
         if (!ReferenceEquals(pendingMission, MissionManager.CurrentMission) || !ReferenceEquals(pendingMap, currentMap))
