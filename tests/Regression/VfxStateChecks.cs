@@ -99,6 +99,9 @@ public static class VfxStateChecks
         });
         test("VFX attached particle lifetime only overrides false replay orphan culling", () =>
         {
+            var effects = new[] {"smoke", "gone", "light"};
+            Require(ReferenceEquals(ReplayVfxPolicy.WithoutMissing(effects, e => true), effects) && ReplayVfxPolicy.WithoutMissing<string>(null, e => true) == null, "complete effect lists are left alone");
+            Require(string.Join(",", ReplayVfxPolicy.WithoutMissing(effects, e => e != "gone")) == "smoke,light" && ReplayVfxPolicy.WithoutMissing(effects, e => false).Length == 0, "destroyed missile effects are skipped in order");
             Require(ReplayVfxPolicy.KeepAttachedParticles(true, true, false, true), "kinematic owned actor keeps its native flames/smoke");
             Require(!ReplayVfxPolicy.KeepAttachedParticles(false, true, false, true), "live gameplay native culling retained");
             Require(!ReplayVfxPolicy.KeepAttachedParticles(true, false, false, true), "unowned object retains native culling");

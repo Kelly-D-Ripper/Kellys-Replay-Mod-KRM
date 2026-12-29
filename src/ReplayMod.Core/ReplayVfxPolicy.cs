@@ -19,6 +19,10 @@ public static class ReplayVfxPolicy
 
     public static bool ShouldRestoreDistantFragments(bool ownedBeforeDetach, bool alreadyFragmented)
         => ownedBeforeDetach && !alreadyFragmented;
+
+    // Returns the same array when nothing is missing, so callers can tell.
+    public static T[] WithoutMissing<T>(T[] items, Func<T, bool> exists) where T : class
+        => items == null || Array.TrueForAll(items, item => exists(item)) ? items : Array.FindAll(items, item => exists(item));
 }
 
 // Captures each owned native setting once. Lifetime cleanup restores every live

@@ -8,6 +8,7 @@
 - Replay aircraft near the camera no longer switch to full part physics, which made parts collide.
 - Recordings containing dismounted pilots without a faction can be opened.
 - Camera through terrain works with the 0.35 free camera's water height check.
+- Playback no longer stops when a missile explodes after one of its effects has already been removed.
 - Long or busy recordings, and recovering them, no longer use up all memory if the game's memory clean-up stops working.
 
 ### Improved

@@ -337,9 +337,9 @@ public partial class UnitController
 			var booster = visual.booster; if (booster == null) continue;
 			switch (visual.state.Apply(snapshot.booster, snapshot.age))
 			{
-				case ReplayBoosterTransition.Activate: booster.Activate(); break;
+				case ReplayBoosterTransition.Activate: ReplayVfxPlayback.DropMissingEffects(booster); booster.Activate(); break;
 				case ReplayBoosterTransition.Separate:
-					if (!booster.separated) booster.Burnout();
+					if (!booster.separated) { ReplayVfxPlayback.DropMissingEffects(booster); booster.Burnout(); }
 					// Separated debris keeps its native fall/splash. No remaining
 					// fuel means FixedUpdate cannot push the replay missile.
 					booster.fuelMass = 0; booster.activated = true; booster.enabled = true;
@@ -902,6 +902,7 @@ public partial class UnitController
 			var motor = missile.motors[i];
 			bool wasBurning = motor.activated && motor.fuelMass > 0 && motor.delayTimer <= 0;
 			bool burning = e.activated[i] && e.fuel[i] > 0 && e.delay[i] <= 0 && i == e.stage;
+			if (burning != wasBurning) ReplayVfxPlayback.DropMissingEffects(motor);
 			if (burning && !wasBurning) motor.Activate(missile);
 			else if (!burning && wasBurning) motor.Burnout(false);
 			motor.fuelMass = e.fuel[i]; motor.delayTimer = e.delay[i]; motor.activated = e.activated[i];
