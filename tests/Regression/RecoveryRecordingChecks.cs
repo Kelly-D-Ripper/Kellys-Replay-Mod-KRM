@@ -214,6 +214,30 @@ public static class RecoveryRecordingChecks
             Check(writer.Completion.Wait(5000)&&writer.Completion.Result.Completed&&writer.Completion.Result.Events==60003&&writer.QueuedBytes==0,"every event written once");
             byte[] all=fixture.ToArray(),frames=expected.ToArray();Check(all.Skip(all.Length-frames.Length).SequenceEqual(frames),"file holds the frames in recorded order");
         });
+        test("unchanged samples are skipped and playback still follows the original motion",()=>
+        {
+            const double frame=1/60d,interval=.05;float speed=30;
+            // Still, turning, still for a long time, then turning again.
+            float Angle(double t)=>t<5?10:t<7?10+speed*(float)(t-5):t<60?70:70+speed*(float)(t-60);
+            var gate=new ReplaySampleGate(0);var samples=new List<(double time,float value)>();float previous=0;bool has=false;
+            for(double now=0;now<62;now+=frame)
+            {
+                if(!gate.Due(now,interval,0))continue;float value=Angle(now);var action=gate.Next(now,has&&value==previous);
+                if(action==ReplaySampleAction.Skip)continue;
+                if(action==ReplaySampleAction.WriteCurrent){previous=value;has=true;}
+                samples.Add((now,previous));
+            }
+            Check(samples.Count<110,"only movement is recorded: "+samples.Count);
+            Check(samples.Zip(samples.Skip(1),(a,b)=>b.time>a.time).All(ok=>ok),"timestamps never repeat or move backwards");
+            for(double now=.1;now<61.9;now+=.007)
+            {
+                Check(SnapshotHistory.Locate(samples,now,x=>x.time,out int left,out int right,out float fraction),"sample available");
+                float shown=SnapshotHistory.InterpolateAngle(samples[left].value,samples[right].value,fraction);
+                Check(Math.Abs(shown-Angle(now))<=speed*(frame+.001),"no drift at "+now+": "+shown+" instead of "+Angle(now));
+            }
+            var slow=new ReplaySampleGate(0);Check(!slow.Due(.3,.4,.1)&&slow.Due(.4,.4,.1)&&slow.Next(.4,true)==ReplaySampleAction.WriteCurrent,"first sample is always written");
+            Check(slow.Next(.8,true)==ReplaySampleAction.Skip&&slow.Due(.91,.4,.1)&&slow.Next(.91,false)==ReplaySampleAction.WritePrevious&&!slow.Due(1.2,.4,.1),"held values are checked early, then sampled normally");
+        });
         test("a stopped collector is restarted twice before recording is ended",()=>
         {
             const long step=ReplayMemoryGuard.StepBytes,start=300L*1024*1024;var guard=new ReplayMemoryGuard();

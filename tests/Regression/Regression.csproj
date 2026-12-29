@@ -52,6 +52,7 @@
     <Compile Include="../../src/ReplayMod.Core/ReplayRecordTransport.cs" />
     <Compile Include="../../src/ReplayMod.Core/ReplayFrameReader.cs" />
     <Compile Include="../../src/ReplayMod.Core/ReplayMemoryGuard.cs" />
+    <Compile Include="../../src/ReplayMod.Core/ReplaySampleGate.cs" />
     <Compile Include="../../src/ReplayMod.Core/ReplayFileDelete.cs" />
     <Compile Include="../../src/ReplayMod.Core/ReplayRecordingHeader.cs" />
     <Compile Include="../../src/ReplayMod.Core/RecoverableReplayWriter.cs" />
