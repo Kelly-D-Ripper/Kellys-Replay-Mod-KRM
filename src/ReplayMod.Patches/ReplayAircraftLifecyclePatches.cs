@@ -1,15 +1,16 @@
+using ReplayMod.Misc;
 using HarmonyLib;
 using ReplayMod.Core;
 using UnityEngine;
 
 namespace ReplayMod.Patches;
 
-// Received RPCs call IDamageable.Detach directly and bypass Unit.DetachPart.
-[HarmonyPatch(typeof(UnitPart),nameof(UnitPart.Detach),new[]{typeof(Vector3),typeof(Vector3)})]
+// Received RPCs call IDamageable.Break directly and bypass Unit.BreakPart.
+[HarmonyPatch(typeof(UnitPart),nameof(UnitPart.Break),new[]{typeof(Vector3),typeof(Vector3)})]
 public static class ReplayReceivedPartDetachPatch
 {
     [HarmonyPrefix]public static void Prefix(UnitPart __instance)
-    {if(!ReplayRuntime.IsPlayback&&__instance!=null)Recorder.Active?.RecordReceivedPartDetach(__instance.parentUnit,__instance.id);}
+    {if(!ReplayRuntime.IsPlayback&&__instance!=null)Recorder.Active?.RecordReceivedPartDetach(__instance.parentUnit,__instance.ReplayId());}
 }
 
 [HarmonyPatch(typeof(UnitPart),nameof(UnitPart.SpawnFragments))]

@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Text;
 using ReplayMod.Data;
 using ReplayMod.Events;
 using ReplayMod.Events.ConcreteEvents;
@@ -21,10 +22,16 @@ public sealed class RollingReplayBuffer : IDisposable
     public long Bytes => bytes;
     public bool MemoryLimited { get; private set; }
     private sealed class Entry { public double time; public byte[] data; }
+    [ThreadStatic] private static ReplayEncodeBuffer encoder;
     public RollingReplayBuffer(double seconds, long maxBytes = 128L*1024*1024)
     { if (double.IsNaN(seconds) || double.IsInfinity(seconds) || seconds < 10 || maxBytes < 1024) throw new ArgumentOutOfRangeException(); window=seconds; byteLimit=maxBytes; }
     public static byte[] Encode(IReplayEvent e)
-    { using(var s=new MemoryStream()) { using(var w=new BinaryWriter(s)) { w.Write((byte)e.EventType); e.Write(w); return s.ToArray(); } } }
+    {
+        // Reused per thread; only the returned copy is allocated for each event.
+        var buffer=encoder??(encoder=new ReplayEncodeBuffer(new UTF8Encoding(false,true),int.MaxValue));
+        try { var w=buffer.Begin(); w.Write((byte)e.EventType); e.Write(w); return buffer.ToArray(); }
+        catch { buffer.Reset(); throw; }
+    }
     public static IReplayEvent Decode(byte[] bytes)
     { using(var s=new MemoryStream(bytes)) using(var r=new ReplayFrameReader(s)) return ReplayEventFactory.CreateAndRead((EventType)r.ReadByte(),r); }
     public void Add(IReplayEvent e)

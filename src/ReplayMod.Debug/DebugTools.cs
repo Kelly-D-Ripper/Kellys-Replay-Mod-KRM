@@ -56,7 +56,7 @@ public static class DebugTools
 			{
 				EnableRb(component);
 				component.CreateRB(default(Vector3), component.transform.position);
-				aircraft.DetachPart(component.id, default(Vector3), default(Vector3));
+				aircraft.BreakPart(component.id, default(Vector3), default(Vector3));
 			}
 		}
 	}

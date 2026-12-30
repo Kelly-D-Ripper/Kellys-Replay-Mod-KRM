@@ -19,6 +19,7 @@ public static class ReplayRecordingRecovery
 {
     private static readonly object gate=new object();
     private static bool busy;
+    private static CancellationTokenSource memoryStop;
     private static int recordings;
     private static readonly HashSet<Task> pendingWrites=new HashSet<Task>();
     private static Stopwatch shutdownClock;
@@ -62,16 +63,29 @@ public static class ReplayRecordingRecovery
     }
     public static Task<ReplayRecoveryResult> RecoverAsync(string sourcePath,CancellationToken token=default)
     {
+        if(ReplayMemoryGuard.Blocked)throw new InvalidOperationException(ReplayMemoryGuard.BlockedMessage);
         lock(gate)
         {
             if(busy)throw new InvalidOperationException("A recording is already being recovered");
             if(recordings>0)throw new InvalidOperationException("Stop recording and wait for its file save before recovering a file");
-            busy=true;
+            busy=true;memoryStop=new CancellationTokenSource();
         }
         return RunRecoveryAsync(sourcePath,token);
     }
     private static async Task<ReplayRecoveryResult> RunRecoveryAsync(string sourcePath,CancellationToken token)
-    {try{return await Task.Run(()=>Recover(sourcePath,token));}finally{lock(gate)busy=false;}}
+    {
+        var stop=memoryStop;
+        try
+        {
+            using(var linked=CancellationTokenSource.CreateLinkedTokenSource(token,stop.Token))
+                return await Task.Run(()=>Recover(sourcePath,linked.Token));
+        }
+        catch(OperationCanceledException) when(stop.IsCancellationRequested&&!token.IsCancellationRequested)
+        {throw new IOException("Recovery stopped before the game ran out of memory. The original recording is unchanged. "+ReplayMemoryGuard.BlockedMessage+".");}
+        finally{lock(gate){busy=false;memoryStop=null;}stop.Dispose();}
+    }
+    // Ends a running recovery cleanly. Its unfinished copy is removed.
+    public static void StopForMemory(){lock(gate)memoryStop?.Cancel();}
     private static ReplayRecoveryResult Recover(string sourcePath,CancellationToken token)
     {
         string source=System.IO.Path.GetFullPath(sourcePath);
@@ -85,6 +99,7 @@ public static class ReplayRecordingRecovery
             using(var file=new FileStream(source,FileMode.Open,FileAccess.Read,FileShare.None,65536))
             using(var reader=new BinaryReader(file))
             {
+                var frame=new ReplayFrameBuffer();
                 var header=ReplayRecordingHeader.ReadForRecovery(reader);
                 if(header.Format<6)throw new InvalidDataException("Only checksummed format-6 or newer interrupted recordings support safe recovery");
                 bool committed=header.Complete,invalid=false;long expectedCount=header.EventCount;
@@ -95,23 +110,23 @@ public static class ReplayRecordingRecovery
                     created=true;header.Duration=0;header.EventCount=0;header.Write(writer);closedCopyEnd=copy.Position;
                     while(file.Position<file.Length)
                     {
-                        token.ThrowIfCancellationRequested();long start=file.Position;byte[] body;
+                        token.ThrowIfCancellationRequested();long start=file.Position;
                         try
                         {
-                            body=ReplayRecordTransport.ReadBody(reader);double time=ReplayRecordTransport.ValidateEnvelope(body);
+                            double time=frame.Read(reader);
                             if(time<previous)throw new InvalidDataException("Event timestamps moved backwards");
                             // A following valid envelope closes the preceding
                             // same-timestamp group, even if its own semantic
                             // payload is incomplete and cannot be recovered.
                             if(count>0&&time>previous){closedCount=count;closedTime=previous;closedSourceEnd=end;closedCopyEnd=copy.Position;}
-                            var decoded=ReplayRecordTransport.DecodeBody(body,header.Format);
+                            var decoded=frame.Decode(header.Format);
                             try{if(decoded.Time!=time)throw new InvalidDataException("Event timestamp does not match its frame");}
                             finally{ReplayEventFactory.Return(decoded);}
                             previous=time;
                         }
                         catch(Exception error) when(!(error is OperationCanceledException)&&!(error is OutOfMemoryException)&&!(error is StackOverflowException))
                         {invalid=true;reason="Stopped at byte "+start+": "+error.Message;break;}
-                        writer.Write(ReplayRecordTransport.Frame(body));count++;end=file.Position;
+                        frame.CopyTo(writer);count++;end=file.Position;
                     }
                     if(!committed||invalid||count!=expectedCount)
                     {
@@ -123,7 +138,7 @@ public static class ReplayRecordingRecovery
                 }
                 // Re-read the closed copy before presenting it as a playable
                 // file. The interrupted source remains untouched if this fails.
-                token.ThrowIfCancellationRequested();ReplayIntegrityCheck.Check(temporary);
+                token.ThrowIfCancellationRequested();ReplayIntegrityCheck.Check(temporary,token);
                 token.ThrowIfCancellationRequested();File.Move(temporary,output);created=false;
                 return new ReplayRecoveryResult{Path=output,EventCount=count,Duration=Math.Max(0,previous),DiscardedBytes=file.Length-end,Reason=reason};
             }

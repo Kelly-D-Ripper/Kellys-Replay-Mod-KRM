@@ -97,9 +97,9 @@ public static class ReplayShockwaveVisualPatch
     }
 }
 
-// Native Detach only emits disintegration effects within 5 km of the camera.
+// Native Break only emits disintegration effects within 5 km of the camera.
 // Telephoto replay shots still need the recorded part's visual event at range.
-[HarmonyPatch(typeof(AeroPart), nameof(AeroPart.Detach))]
+[HarmonyPatch(typeof(AeroPart), nameof(AeroPart.Break))]
 public static class ReplayDistantPartFragmentsPatch
 {
     [HarmonyPrefix]

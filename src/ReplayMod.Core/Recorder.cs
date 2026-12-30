@@ -1,3 +1,4 @@
+using ReplayMod.Misc;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -23,7 +24,7 @@ public partial class Recorder : MonoBehaviour
 	private RollingReplayBuffer _rolling;
 	private object _recordingMission;
 	private object _recordingRunner;
-	private MapSettingsManager _recordingMap;
+	private MapSettings _recordingMap;
 	private int _rollingSaveInProgress;
 	private Task _rollingWriteTask;
 	private TaskCompletionSource<Task> _rollingDeferredStart;
@@ -40,7 +41,7 @@ public partial class Recorder : MonoBehaviour
 	public string LastSaveNotice {get;private set;}="";
 	public string CaptureIssueNotice => CaptureFailureCount>0?" Some replay details may be missing; export logs for support.":"";
 	public bool SessionValid => MissionManager.IsRunning && _recordingMap != null &&
-		ReferenceEquals(_recordingMap, SceneSingleton<MapSettingsManager>.i) &&
+		ReferenceEquals(_recordingMap, NativeCompat.LoadedMap) &&
 		ReferenceEquals(_recordingMission, MissionManager.CurrentMission) &&
 		ReferenceEquals(_recordingRunner, MissionManager.Runner);
 	public void SetRollingWindow(int seconds) => _rolling?.SetWindow(Math.Max(30, Math.Min(300, seconds)), _virtualTime);
@@ -62,7 +63,7 @@ public partial class Recorder : MonoBehaviour
 	private readonly List<PersistentID> _pendingUnitScratch=new List<PersistentID>();
 	private readonly HashSet<PersistentID> _spawnQueued=new HashSet<PersistentID>();
 
-	private Dictionary<PersistentID, List<Turret>> _turretsOnTrack = new Dictionary<PersistentID, List<Turret>>();
+	private Dictionary<PersistentID, List<SteadyTurret>> _turretsOnTrack = new Dictionary<PersistentID, List<SteadyTurret>>();
 
 	private List<string> _usedUnits = new List<string>();
 
@@ -73,8 +74,6 @@ public partial class Recorder : MonoBehaviour
 	private Dictionary<PersistentID, double> _lastPositionUpdateTime = new Dictionary<PersistentID, double>();
 
 	private Dictionary<PersistentID, double> _lastInputUpdateTime = new Dictionary<PersistentID, double>();
-
-	private Dictionary<PersistentID, double> _lastTurretUpdateTime = new Dictionary<PersistentID, double>();
 
 	private long _eventCount = 0L;
 
@@ -168,7 +167,7 @@ public partial class Recorder : MonoBehaviour
 			CaptureFailureCount++;Plugin.SafeLogWarning("Replay unit ID was reused before initialization: #"+id.Id);
 			DiscardPendingUnitRegistration(id);pending=null;
 		}
-		if((unit.definition==null||unit is Aircraft waiting&&(waiting.loadout==null||waiting.loadout.weapons==null))&&!allowFallback)
+		if((unit.definition==null||unit is Aircraft waiting&&(waiting.loadout==null||waiting.loadout.mounts==null))&&!allowFallback)
 		{
 			if(pending==null)
 				_pendingUnitRegistrations[id]=new PendingUnitRegistration{unit=unit,since=Time.realtimeSinceStartup};
@@ -233,11 +232,11 @@ public partial class Recorder : MonoBehaviour
 			spawnEvent.liveryId = aircraft.LiveryKey.Id;
 			spawnEvent.liveryIndex = aircraft.LiveryKey.Index;
 			spawnEvent.liveryType = aircraft.LiveryKey.Type;
-			if(aircraft.loadout?.weapons!=null)spawnEvent.weapons=new List<WeaponMount>(aircraft.loadout.weapons);
+			if(aircraft.loadout?.mounts!=null)spawnEvent.weapons=aircraft.loadout.mounts.Select(mount=>mount.WeaponMount).ToList();
 			else
 			{
 				var sets=aircraft.weaponManager?.hardpointSets;
-				spawnEvent.weapons=sets==null?new List<WeaponMount>():sets.Select(set=>set?.weaponMount).ToList();
+				spawnEvent.weapons=sets==null?new List<WeaponMount>():sets.Select(set=>set?.mount.WeaponMount).ToList();
 				CaptureFailureCount++;
 				Plugin.SafeLogWarning("Aircraft loadout was not ready; replay used available hardpoint data for "+unit.definition.jsonKey+". Some stores may be missing.");
 			}
@@ -279,7 +278,7 @@ public partial class Recorder : MonoBehaviour
 		CaptureFailureCount++;
 		if(!_spawnQueued.Contains(id))
 		{
-			_unitsOnTrack.Remove(id);_lastPositionUpdateTime.Remove(id);_lastInputUpdateTime.Remove(id);_lastTurretUpdateTime.Remove(id);_turretsOnTrack.Remove(id);
+			_unitsOnTrack.Remove(id);_lastPositionUpdateTime.Remove(id);_lastInputUpdateTime.Remove(id);_steadyPoses.Remove(id);_turretsOnTrack.Remove(id);
 			DiscardPendingUnitRegistration(id);
 		}
 		Plugin.SafeLogWarning("Could not fully capture replay unit #"+id.Id+": "+error);
@@ -293,7 +292,7 @@ public partial class Recorder : MonoBehaviour
 		{
 			if(!_pendingUnitRegistrations.TryGetValue(id,out var pending))continue;
 			if(pending.unit==null){DiscardPendingUnitRegistration(id);CaptureFailureCount++;Plugin.SafeLogWarning("A unit disappeared before its replay spawn could be captured: #"+id.Id);continue;}
-			bool ready=pending.unit.definition!=null&&(!(pending.unit is Aircraft a)||a.loadout?.weapons!=null);
+			bool ready=pending.unit.definition!=null&&(!(pending.unit is Aircraft a)||a.loadout?.mounts!=null);
 			bool expired=force||Time.realtimeSinceStartup-pending.since>=.25f;
 			if(!ready&&!expired)continue;
 			try{RegisterUnitWhenReady(pending.unit,id,expired);}
@@ -382,7 +381,7 @@ public partial class Recorder : MonoBehaviour
 		RecordFinalAircraftMotion(unit);
 		ForgetRecordingAircraftLifecycle(unit.persistentID.Id);
 		_captureFaults.Remove(unit.persistentID.Id);
-		_lastInputUpdateTime.Remove(unit.persistentID); _lastTurretUpdateTime.Remove(unit.persistentID);
+		_lastInputUpdateTime.Remove(unit.persistentID); _steadyPoses.Remove(unit.persistentID);
 		if (unit.persistentID.Id != 0)
 		{
 			if (_despawnSkip.Contains(unit.persistentID.Id))
@@ -447,15 +446,8 @@ public partial class Recorder : MonoBehaviour
 		{
 			foreach (Turret t in ws.Turrets)
 			{
-				if (_turretsOnTrack.TryGetValue(unit.persistentID, out var list))
-				{
-					list.Add(t);
-				}
-				else
-				{
-					_turretsOnTrack[unit.persistentID] = new List<Turret> { t };
-				}
-				list = null;
+				if (!_turretsOnTrack.TryGetValue(unit.persistentID, out var list)) _turretsOnTrack[unit.persistentID] = list = new List<SteadyTurret>();
+				list.Add(new SteadyTurret { Turret = t, Gate = new ReplaySampleGate(_virtualTime) });
 			}
 		}
 	}
@@ -506,7 +498,7 @@ public partial class Recorder : MonoBehaviour
 	{
 		if (!_acceptEvents || part == null || part.parentUnit == null) return;
 		var e = ReplayEventFactory.GetEvent<PartDamageEvent>();
-		e.Time = _virtualTime; e.unitId = part.parentUnit.persistentID.Id; e.partId = part.id;
+		e.Time = _virtualTime; e.unitId = part.parentUnit.persistentID.Id; e.partId = part.ReplayId();
 		e.hitPoints = part.hitPoints; e.pierce = pierce; e.blast = blast; e.fire = fire; e.impact = impact;
 		QueueEventForUnit(part.parentUnit,e);
 	}
@@ -570,20 +562,7 @@ public partial class Recorder : MonoBehaviour
 			}
 			RecordVfxState(value);
 			double intervalForUnit = ReplayManager.i.GetIntervalForUnit(value);
-			if (!(value is Aircraft) && !(value is Missile) && _virtualTime - value2 > intervalForUnit)
-			{
-				_lastPositionUpdateTime[key] = _virtualTime;
-				UpdatePositionEvent updatePositionEvent = ReplayEventFactory.GetEvent<UpdatePositionEvent>();
-				updatePositionEvent.position = value.transform.position.ToGlobalPosition();
-				updatePositionEvent.rotation = value.transform.rotation;
-				if (value.rb != null)
-				{
-					updatePositionEvent.velocity = value.rb.velocity;
-				}
-				updatePositionEvent.unitId = value.persistentID.Id;
-				updatePositionEvent.Time = _virtualTime;
-				QueueEvent(updatePositionEvent);
-			}
+			if (!(value is Aircraft) && !(value is Missile)) RecordSteadyPose(key, value, value2, intervalForUnit);
 			if (value is Aircraft aircraft)
 			{
 				if (!_lastInputUpdateTime.TryGetValue(key, out var value3))
@@ -613,32 +592,9 @@ public partial class Recorder : MonoBehaviour
 				_captureFaults[failedId]=_captureFaults.TryGetValue(failedId,out var count)?count+1:1;
 			}
 		}
-		foreach (KeyValuePair<PersistentID, List<Turret>> item2 in _turretsOnTrack)
+		foreach (KeyValuePair<PersistentID, List<SteadyTurret>> item2 in _turretsOnTrack)
 		{
-			if (_lastTurretUpdateTime.TryGetValue(item2.Key, out var _))
-			{
-				if (_virtualTime - _lastTurretUpdateTime[item2.Key] < ReplayManager.TurretsUpdateInterval)
-				{
-					continue;
-				}
-				_lastTurretUpdateTime[item2.Key] = _virtualTime;
-				foreach (Turret item3 in item2.Value)
-				{
-					if (item3 == null || item3.currentWeaponStation == null) continue;
-					UpdateTurretEvent updateTurretEvent = ReplayEventFactory.GetEvent<UpdateTurretEvent>();
-					updateTurretEvent.Time = _virtualTime;
-					updateTurretEvent.turretIdx = item3.turretIndex;
-					updateTurretEvent.attachedUnitId = item2.Key.Id;
-					updateTurretEvent.elevationAngle = item3.elevationAngle;
-					updateTurretEvent.traverseAngle = item3.traverseAngle;
-					updateTurretEvent.weaponStationIdx = item3.currentWeaponStation.Number;
-					QueueEvent(updateTurretEvent);
-				}
-			}
-			else
-			{
-				_lastTurretUpdateTime[item2.Key] = _virtualTime;
-			}
+			foreach (var turret in item2.Value) RecordTurret(item2.Key.Id, turret);
 		}
 		RecordWorldState();
 		_virtualTime += Time.deltaTime;
@@ -655,8 +611,7 @@ public partial class Recorder : MonoBehaviour
 			}
 			if(!ReplayRecordingRecovery.TryBeginRecording())throw new InvalidOperationException("Wait for recording recovery or a pending file save to finish");
 			_recordingReservation=true;
-			if (mapPrefabName == "UnknownMap" || !MissionManager.IsRunning || SceneSingleton<MapSettingsManager>.i == null ||
-				SceneSingleton<MapSettingsManager>.i.MapLoader == null)
+			if (mapPrefabName == "UnknownMap" || !MissionManager.IsRunning || NativeCompat.LoadedMap == null)
 			{
 				throw new InvalidOperationException("Start a mission before recording");
 			}
@@ -671,7 +626,7 @@ public partial class Recorder : MonoBehaviour
 			_currentMapKey = ReplayMod.Misc.SceneHelper.GetRecordingMapKey();
 			_recordingMission = MissionManager.CurrentMission;
 			_recordingRunner = MissionManager.Runner;
-			_recordingMap = SceneSingleton<MapSettingsManager>.i;
+			_recordingMap = NativeCompat.LoadedMap;
 			_recordWriter=rollingSeconds>0?null:new RecoverableReplayWriter(filePath);
 			_eventCount = 0;
 			Subscribe();
@@ -713,7 +668,7 @@ public partial class Recorder : MonoBehaviour
 			ClearRecordingCargoParachutes(); ClearRecordingCargo(); ClearRecordingMissileMounts(); ClearRecordingAircraftVisuals(); ClearRecordingLights(); ClearRecordingVfx(); ClearRecordingGuns(); ClearRecordingWorld(); ClearRecordingAircraftLifecycle(); ClearRecordingCountermeasures(); ClearRecordingActorIdentities(); ClearRecordingMissileMotion(); ClearEjectionCapture();
 			Unsubscribe();_rolling?.Dispose();_rolling=null;_cts?.Dispose();_cts=null;
 			_unitsOnTrack.Clear(); _lastPositionUpdateTime.Clear(); _lastInputUpdateTime.Clear();
-			_lastTurretUpdateTime.Clear(); _turretsOnTrack.Clear(); _despawnSkip.Clear(); _usedUnits.Clear();
+			_steadyPoses.Clear(); _turretsOnTrack.Clear(); _despawnSkip.Clear(); _usedUnits.Clear();
 			_gunIndices.Clear(); _captureFaults.Clear();_pendingUnitRegistrations.Clear();_pendingEventBytes=0;_spawnQueued.Clear();
 			var failedWriter=_recordWriter;failedWriter?.Complete(_virtualTime);ReleaseRecordingReservation(failedWriter);_recordWriter=null;
 			_fileWriter=null;
@@ -750,7 +705,7 @@ public partial class Recorder : MonoBehaviour
 			LastSaveNotice+=CaptureIssueNotice;
 			_rolling.Dispose(); _rolling=null; _cts.Dispose(); _cts=null;
 			ReleaseRecordingReservation(null);
-			_unitsOnTrack.Clear(); _lastPositionUpdateTime.Clear(); _lastInputUpdateTime.Clear(); _lastTurretUpdateTime.Clear(); _turretsOnTrack.Clear(); _despawnSkip.Clear(); _usedUnits.Clear(); _gunIndices.Clear(); return;
+			_unitsOnTrack.Clear(); _lastPositionUpdateTime.Clear(); _lastInputUpdateTime.Clear(); _steadyPoses.Clear(); _turretsOnTrack.Clear(); _despawnSkip.Clear(); _usedUnits.Clear(); _gunIndices.Clear(); return;
 		}
 		var writer=_recordWriter;ReplayRecordingRecovery.TrackPendingWrite(writer?.Completion);writer?.Complete(_duration);
 		try
@@ -767,7 +722,7 @@ public partial class Recorder : MonoBehaviour
 		{
 			_cts.Dispose();ReleaseRecordingReservation(writer);
 			_unitsOnTrack.Clear(); _lastPositionUpdateTime.Clear(); _lastInputUpdateTime.Clear();
-			_lastTurretUpdateTime.Clear(); _turretsOnTrack.Clear(); _despawnSkip.Clear(); _usedUnits.Clear(); _gunIndices.Clear();
+			_steadyPoses.Clear(); _turretsOnTrack.Clear(); _despawnSkip.Clear(); _usedUnits.Clear(); _gunIndices.Clear();
 			_cts = null; _fileWriter = null; _recordWriter=null;
 		}
 	}

@@ -76,7 +76,7 @@ public partial class UnitController
 			// Recorded IDs can be reused. No transform/control/turret state from the
 			// previous lifetime may survive the new spawn.
 			DespawnUnit(e.unitId);
-			if (!Encyclopedia.Lookup.TryGetValue(e.jsonKey, out var value))
+			if (!ReplayUnitDefinitions.TryGet(e.jsonKey, out var value))
 			{
 				throw new InvalidDataException("Missing replay unit definition: " + e.jsonKey);
 			}
@@ -86,7 +86,7 @@ public partial class UnitController
 				throw new InvalidOperationException("Replay spawner is unavailable");
 			}
 			FactionHQ factionHQ = FactionRegistry.HqFromName(e.factionName);
-			bool neutralVehicle = value is VehicleDefinition || value is AircraftDefinition || value is ShipDefinition || value is MissileDefinition;
+			bool neutralVehicle = value is VehicleDefinition || value is AircraftDefinition || value is ShipDefinition || value is MissileDefinition || value.code == "PILOT";
 			if (factionHQ == null && !ReplaySpawnPolicy.CanSpawnWithoutFaction(value is BuildingDefinition, value is SceneryDefinition, HasContainerSpawnPath(value), e.factionName, neutralVehicle))
 			{
 				throw new InvalidDataException($"Replay unit {e.jsonKey} cannot spawn: faction '{e.factionName}' is unavailable");
@@ -141,11 +141,9 @@ public partial class UnitController
 	private Unit SpawnAircraft(ReplayMod.Events.ConcreteEvents.SpawnEvent e, FactionHQ hq, AircraftDefinition def)
 	{
 		LiveryKey livery = new LiveryKey(e.liveryType, e.liveryIndex, e.liveryId.ToString());
-		Loadout loadout = new Loadout
-		{
-			// SpawnEvent is returned to its pool immediately after execution.
-			weapons = e.weapons != null ? new List<WeaponMount>(e.weapons) : new List<WeaponMount>()
-		};
+		// Replay files store mounts but not the units inside a cargo bay. Those
+		// units are recorded as their own actors when they are deployed.
+		Loadout loadout = new Loadout(e.weapons != null ? e.weapons.Select(Loadout.Mount.FromWeaponMountSafe).ToList() : new List<Loadout.Mount>());
 		return NetworkSceneSingleton<Spawner>.i.SpawnAircraft(null, def.unitPrefab, loadout, 1f, livery, e.pos, e.rotation, e.startingVelocity, null, hq, null, 1f, 1f);
 	}
 
@@ -157,13 +155,11 @@ public partial class UnitController
 		gameObject.GetComponent<Rigidbody>().velocity = e.startingVelocity;
 		Missile component = gameObject.GetComponent<Missile>();
 		component.NetworkHQ = ((unit != null) ? unit.NetworkHQ : hq);
-		component.NetworkunitName = component.definition.unitName;
+		component.unitName = component.definition.unitName;
 		component.NetworkownerID = ((unit != null) ? unit.persistentID : PersistentID.None);
 		component.SetTarget(null);
-		component.NetworkstartPosition = e.pos;
 		component.NetworkstartOffsetFromOwner = unit != null ? e.pos.ToLocalPosition() - unit.transform.position : Vector3.zero;
 		component.NetworkstartingVelocity = e.startingVelocity;
-		component.NetworkstartRotation = e.rotation;
 		NetworkSceneSingleton<Spawner>.i.ServerObjectManager.Spawn(gameObject);
 		return component;
 	}
@@ -341,9 +337,9 @@ public partial class UnitController
 			var booster = visual.booster; if (booster == null) continue;
 			switch (visual.state.Apply(snapshot.booster, snapshot.age))
 			{
-				case ReplayBoosterTransition.Activate: booster.Activate(); break;
+				case ReplayBoosterTransition.Activate: ReplayVfxPlayback.DropMissingEffects(booster); booster.Activate(); break;
 				case ReplayBoosterTransition.Separate:
-					if (!booster.separated) booster.Burnout();
+					if (!booster.separated) { ReplayVfxPlayback.DropMissingEffects(booster); booster.Burnout(); }
 					// Separated debris keeps its native fall/splash. No remaining
 					// fuel means FixedUpdate cannot push the replay missile.
 					booster.fuelMass = 0; booster.activated = true; booster.enabled = true;
@@ -699,7 +695,7 @@ public partial class UnitController
 	{
 		if (TryGetUnit(e.unitId, out var _, out var unit) && unit is Aircraft aircraft)
 		{
-			if(ReplayRuntime.FormatMajor>=10&&aircraft.weaponManager?.currentWeaponStation?.Weapons?.Any(w=>w is MountedCargo)==true)return;
+			if(ReplayRuntime.FormatMajor>=10&&aircraft.weaponManager?.currentWeaponStation?.Weapons?.Any(w=>w is MountedUnit||w is UnitCargo)==true)return;
 			if (aircraft.weaponManager.currentWeaponStation.WeaponInfo.gun)
 			{
 				FireGun(aircraft);
@@ -727,7 +723,7 @@ public partial class UnitController
 		MarkMotionDamaged(e.unitId);
 		PositionActorForEffect(e.unitId, e.Time);
 		if (!TryGetUnit(e.unitId, out _, out var unit)) return;
-		var part = unit.partLookup?.FirstOrDefault(p => p != null && p.id == e.partId);
+		var part = unit.partLookup?.FirstOrDefault(p => p != null && p.ReplayId() == e.partId);
 		if (part == null) return;
         if (_partHealthPresentation.TryRestoreSnapshot(part,e)) return;
 		part.hitPoints = e.hitPoints + e.pierce + e.blast + e.fire + e.impact;
@@ -771,7 +767,7 @@ public partial class UnitController
 			tracer.Setup(e.position.ToLocalPosition(), e.velocity.sqrMagnitude > 0 ? Quaternion.LookRotation(e.velocity) : Quaternion.identity,
 				new Vector3(e.tracerSize, e.tracerSize, e.velocity.magnitude * Time.fixedDeltaTime), e.color);
 		}
-		var bullet = new BulletSim.Bullet(e.velocity, tracer, e.life, false, e.explosive, null)
+		var bullet = new BulletSim.Bullet(e.velocity, tracer, e.life, false, e.explosive, null, PersistentID.None)
 		{
 			position = e.position, impacted = e.impacted, reliability = e.reliability
 		};
@@ -861,14 +857,14 @@ public partial class UnitController
 			if(!TryGetUnit(pair.Key,out _,out var unit)||!(unit is Aircraft aircraft)||aircraft.engineStates==null)continue;
 			for(int i=0;i<aircraft.engineStates.Count&&i<pair.Value.Length;i++)
 			{
-				float rpm=pair.Value[i],maxRpm,maxPitch;AudioSource source;bool outsideCone=false;
+				float rpm=pair.Value[i],maxRpm,basePitch,pitchRange;AudioSource source;bool outsideCone=false;
 				if(aircraft.engineStates[i] is Turbojet jet)
-				{source=jet.turbineAudio;maxRpm=jet.maxRPM;maxPitch=jet.turbineMaxPitch;outsideCone=jet.outOfSoundCone;}
+				{source=jet.turbineSpoolAudio;maxRpm=jet.maxRPM;basePitch=jet.turbineAudioBasePitch;pitchRange=jet.turbineAudioPitchRange;outsideCone=jet.outOfSoundCone;}
 				else if(aircraft.engineStates[i] is Turbofan fan)
-				{source=fan.turbineAudio;maxRpm=fan.maxRPM;maxPitch=fan.turbineMaxPitch;}
+				{source=fan.turbineSpoolAudio;maxRpm=fan.maxRPM;basePitch=fan.turbineAudioBasePitch;pitchRange=fan.turbineAudioPitchRange;}
 				else continue;
-				if(!ReplayPropAudioPolicy.CanStartJet(rpm,maxRpm,maxPitch,outsideCone)||source==null||source.mute||source.isPlaying||!source.enabled||!source.gameObject.activeInHierarchy||!source.loop||source.clip==null||source.clip.loadState!=AudioDataLoadState.Loaded)continue;
-				try{source.pitch=rpm/maxRpm*maxPitch;source.Play();}
+				if(!ReplayPropAudioPolicy.CanStartJet(rpm,maxRpm,basePitch+pitchRange,outsideCone)||source==null||source.mute||source.isPlaying||!source.enabled||!source.gameObject.activeInHierarchy||!source.loop||source.clip==null||source.clip.loadState!=AudioDataLoadState.Loaded)continue;
+				try{source.pitch=NativeCompat.TurbinePitch(rpm/maxRpm,basePitch,pitchRange);source.Play();}
 				catch(Exception error){Plugin.SafeLogWarning("Could not start recorded jet audio: "+error.Message);}
 			}
 		}
@@ -906,6 +902,7 @@ public partial class UnitController
 			var motor = missile.motors[i];
 			bool wasBurning = motor.activated && motor.fuelMass > 0 && motor.delayTimer <= 0;
 			bool burning = e.activated[i] && e.fuel[i] > 0 && e.delay[i] <= 0 && i == e.stage;
+			if (burning != wasBurning) ReplayVfxPlayback.DropMissingEffects(motor);
 			if (burning && !wasBurning) motor.Activate(missile);
 			else if (!burning && wasBurning) motor.Burnout(false);
 			motor.fuelMass = e.fuel[i]; motor.delayTimer = e.delay[i]; motor.activated = e.activated[i];

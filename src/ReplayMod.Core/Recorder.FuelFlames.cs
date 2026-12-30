@@ -1,3 +1,4 @@
+using ReplayMod.Misc;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -44,7 +45,7 @@ public partial class Recorder
             var damage=source.GetComponent<DamageParticles>();if(damage==null||tank.part==null)throw new InvalidOperationException("Missing native fuel fire binding");
             int slot=Array.FindIndex(unit.prefabTanks,candidate=>candidate!=null&&candidate.fireEffect==tank.fireEffect);
             if(slot<0||slot>=1024)throw new InvalidOperationException("Native fuel fire prefab is not part of recorded aircraft definition");
-            var tracked=new ObservedFuelFlame {id=++_nextFuelFlameId,unitId=unit.unit.persistentID.Id,ownerBirth=unit.birth,partId=tank.part.id,part=tank.part,owner=unit.unit,tank=tank,source=source,damage=damage,
+            var tracked=new ObservedFuelFlame {id=++_nextFuelFlameId,unitId=unit.unit.persistentID.Id,ownerBirth=unit.birth,partId=tank.part.ReplayId(),part=tank.part,owner=unit.unit,tank=tank,source=source,damage=damage,
                 born=_virtualTime,initialAge=Math.Max(0,damage.time),slot=(ushort)slot,unitKey=unit.unit.definition.jsonKey,prefabName=tank.fireEffect.name};
             var value=CaptureFuelFlame(tracked,FuelFlamePhase.Begin);value.unitId=tracked.unitId;value.partId=tracked.partId;value.ownerBirth=tracked.ownerBirth;value.prefabSlot=tracked.slot;value.unitKey=tracked.unitKey;value.prefabName=tracked.prefabName;
             if(!value.HasValidPayload()){ReplayEventFactory.Return(value);throw new InvalidOperationException("Invalid observed native fuel fire");}

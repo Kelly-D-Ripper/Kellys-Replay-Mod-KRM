@@ -27,7 +27,7 @@ public static class AirframeOpeningStateContractChecks
         Check("opening eligibility observes existing disabled ejected damaged and detached state",
             initial!=null&&(Reads(initial,"Unit","disabled")||Calls(initial,"Unit","get_disabled"))&&Calls(initial,"Aircraft","HasEjected")&&
             Reads(initial,"UnitPart","hitPoints")&&Reads(initial,"UnitPart","fragmented")&&Calls(initial,"UnitPart","IsDetached")&&
-            Reads(initial,"UnitPart/AttachInfo","detachedFromParentPart")&&Reads(initial,stateType,"published")&&
+            Reads(initial,"UnitPart/AttachInfo","Broken")&&Reads(initial,stateType,"published")&&
             !initial.Body.Instructions.Any(instruction=>instruction.OpCode.Code is Code.Newobj or Code.Newarr));
         Check("opening pose reuses finite native flags and the current recording clock",
             Reads(capture,recorder,"_virtualTime")&&Calls(capture,"ReplayMod.Data.AircraftPartMotionSnapshot","Valid")&&

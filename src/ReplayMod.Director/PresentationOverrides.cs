@@ -1,3 +1,4 @@
+using ReplayMod.Misc;
 using System.Collections.Generic;
 using Mirage;
 using ReplayMod.Core;
@@ -33,7 +34,7 @@ public sealed class PresentationOverrides
             if(current != null && level != current)
             {
                 RestoreEnvironment(); level=current; hour=current.timeOfDay;factor=current.timeFactor;conditions=current.conditions;clouds=current.cloudHeight;
-                wind=current.windSpeed;heading=current.GetWindHeading();mainHeading=current.windMainHeading;turbulence=current.windTurbulence;moon=current.moonPhase;randomHeading=current.windRandomArc;
+                wind=current.windSpeed;heading=current.GetWindHeading();mainHeading=current.windPrevailingHeading;turbulence=current.windTurbulence;moon=current.moonPhase;randomHeading=NativeCompat.WindArc(current);
                 ApplyEnvironment(p.environment);
             }
         }
@@ -43,7 +44,7 @@ public sealed class PresentationOverrides
     {
         if(level==null || !e.Valid())return;
         level.Networkconditions=e.conditions;level.NetworkcloudHeight=e.cloudHeight;
-        level.timeFactor=0; level.windRandomArc=0;level.SetWindSpeed(e.windSpeed);level.SetWindHeading(e.windHeading);level.SetWindTurbulence(e.turbulence);
+        level.timeFactor=0; NativeCompat.SetWindArc(level,0);NativeCompat.SetWind(level,e.windSpeed,e.windHeading);level.SetWindTurbulence(e.turbulence);
         level.NetworkmoonPhase=e.moonPhase;level.SetMoonPhase(e.moonPhase);level.SetTimeOfDay(e.hour);
     }
     public void Restore()
@@ -108,7 +109,7 @@ public sealed class PresentationOverrides
     }
     private void RestoreEnvironment()
     {
-        if(level!=null && !ReplayWorldPlayback.RestoreRecordedEnvironment(level)) { level.Networkconditions=conditions;level.NetworkcloudHeight=clouds;level.timeFactor=factor;level.windRandomArc=randomHeading;level.SetWindSpeed(wind);level.SetWindHeading(heading);level.windMainHeading=mainHeading;level.SetWindTurbulence(turbulence);level.NetworkmoonPhase=moon;if(moon.HasValue)level.SetMoonPhase(moon.Value);level.SetTimeOfDay(hour); }
+        if(level!=null && !ReplayWorldPlayback.RestoreRecordedEnvironment(level)) { level.Networkconditions=conditions;level.NetworkcloudHeight=clouds;level.timeFactor=factor;NativeCompat.SetWindArc(level,randomHeading);NativeCompat.SetWind(level,wind,heading);level.windPrevailingHeading=mainHeading;level.SetWindTurbulence(turbulence);level.NetworkmoonPhase=moon;if(moon.HasValue)level.SetMoonPhase(moon.Value);level.SetTimeOfDay(hour); }
         level=null;
     }
 }

@@ -1,3 +1,4 @@
+using ReplayMod.Misc;
 using System;
 using System.Collections.Generic;
 using System.Globalization;
@@ -125,12 +126,11 @@ public sealed class ReplayWorldPlayback
         if(level==null || state==null)return;
         level.Networkconditions=state.conditions;level.NetworkcloudHeight=state.cloudHeight;
         level.NetworktimeOfDay=state.timeOfDay;level.timeFactor=state.timeFactor;
-        level.windRandomArc=state.windRandomArc;
+        NativeCompat.SetWindArc(level,state.windRandomArc);
         bool headingChanged=level.GetWindHeading()!=state.windHeading;
-        if(headingChanged)level.SetWindHeading(state.windHeading);
-        level.windMainHeading=state.windMainHeading;
+        if(headingChanged || level.windSpeed!=state.windSpeed || level.windTargetSpeed!=state.windSpeed)NativeCompat.SetWind(level,state.windSpeed,state.windHeading);
+        level.windPrevailingHeading=state.windMainHeading;
         if(level.windTurbulence!=state.windTurbulence)level.SetWindTurbulence(state.windTurbulence);
-        if(headingChanged || level.windSpeed!=state.windSpeed)level.SetWindSpeed(state.windSpeed);
         level.NetworkwindSpeed=state.windSpeed;level.NetworkwindVelocity=state.windVelocity;level.windOffset=state.windOffset;
         level.NetworkmoonPhase=state.moonPhase;
         if(state.moonPhase.HasValue)level.SetMoonPhase(state.moonPhase.Value);
@@ -144,8 +144,9 @@ public sealed class ReplayWorldPlayback
     }
     private void ApplyCloudPhase(CloudLayer cloud,WorldStateSnapshot state,bool refreshWeather)
     {
-        if(cloud==null || cloud.layerMaterial==null || cloud.weatherSets==null || cloud.weatherSets.Length==0)return;
-        int index=Mathf.Clamp(Mathf.FloorToInt(level.conditions*cloud.weatherSets.Length),0,cloud.weatherSets.Length-1);
+        var weatherSets=level.volumetricCloudSettings?.weatherSets;
+        if(cloud==null || cloud.layerMaterial==null || weatherSets==null || weatherSets.Length==0)return;
+        int index=Mathf.Clamp(Mathf.FloorToInt(level.conditions*weatherSets.Length),0,weatherSets.Length-1);
         if(refreshWeather || weatherIndex!=index)
         {cloud.UpdateWeatherSets();weatherIndex=index;}
         cloud.transform.position=new Vector3(0,Datum.LocalSeaY+level.cloudHeight,0);
@@ -181,7 +182,7 @@ public sealed class ReplayWorldPlayback
     {
         var cloud=source.cloudLayer;
         return new WorldStateSnapshot {time=time,timeOfDay=source.timeOfDay,timeFactor=source.timeFactor,conditions=source.conditions,cloudHeight=source.cloudHeight,
-            windSpeed=source.windSpeed,windTurbulence=source.windTurbulence,windHeading=source.GetWindHeading(),windMainHeading=source.windMainHeading,windRandomArc=source.windRandomArc,
+            windSpeed=source.windSpeed,windTurbulence=source.windTurbulence,windHeading=source.GetWindHeading(),windMainHeading=source.windPrevailingHeading,windRandomArc=NativeCompat.WindArc(source),
             windVelocity=source.windVelocity,windOffset=source.windOffset,moonPhase=source.moonPhase,
             hasCloudPhase=cloud!=null && cloud.layerMaterial!=null,cloudDisplacement=cloud!=null?cloud.windDisplacement:default(Vector2)};
     }

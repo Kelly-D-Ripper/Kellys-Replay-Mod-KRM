@@ -10,11 +10,11 @@ public static class MapBuildingContractChecks
             fields.All(expected=>value.Fields.Any(f=>f.Name==expected.Name&&!f.IsStatic&&f.FieldType.FullName==expected.Type));
         bool Method(string type,string name,string result,params string[] args)=>native.TryGetValue(type,out var value)&&
             value.Methods.Count(m=>m.Name==name&&!m.IsStatic&&m.ReturnType.FullName==result&&m.Parameters.Select(p=>p.ParameterType.FullName).SequenceEqual(args))==1;
-        Check("native foundation and collapse-duration contract",Fields("Building",("collapseTime","System.Single"),("hideOnMap","System.Boolean"))&&
-            Fields("Unit",("startPosition","GlobalPosition"),("startRotation","UnityEngine.Quaternion"),("disabled","System.Boolean")));
+        Check("native foundation and collapse-duration contract",Fields("Building",("collapseTime","System.Single"),("hideOnMap","System.Boolean"),("initialPosition","GlobalPosition"))&&
+            Fields("Unit",("disabled","System.Boolean")));
         Check("native initialization and asynchronous collapse targets",Method("Unit","InitializeUnit","System.Void")&&
             Method("Building","UnitDisabled","System.Void","System.Boolean","System.Boolean")&&Method("Building","Collapse","Cysharp.Threading.Tasks.UniTask"));
-        Check("native direct icon creation and lookup contract",Method("DynamicMap","SpawnIconForUnit","UnitMapIcon","Unit")&&
+        Check("native direct icon creation and lookup contract",Method("DynamicMap","TryGetOrAddIcon","System.Boolean","Unit","UnitMapIcon&")&&
             Method("DynamicMap","TryGetIcon","System.Boolean","Unit","UnitMapIcon&")&&Method("DynamicMap","RemoveIcon","System.Void","MapIcon"));
         Check("native map icon dependencies and recorded-position support",Fields("DynamicMap",("iconLayer","UnityEngine.GameObject"),("unitMapIconPrefab","UnitMapIcon"))&&
             Fields("UnitMapIcon",("trackingInfo","TrackingInfo")));
@@ -27,7 +27,7 @@ public static class MapBuildingContractChecks
         var spawnBody=compiled.TryGetValue(controller,out var controllerType)?controllerType.Methods.FirstOrDefault(m=>m.Name=="Execute"&&m.HasBody&&m.Parameters.Count==1&&m.Parameters[0].ParameterType.FullName=="ReplayMod.Events.ConcreteEvents.SpawnEvent"):null;
         Check("compiled spawn/despawn/reset presentation lifetimes",Calls(spawnBody,controller,"TrackMapBuildingActor")&&
             Calls(Body(controller,"DespawnUnit"),controller,"ForgetMapBuildingActor")&&Calls(Body(controller,"ReleaseOwnedPresentationObjects"),controller,"ClearMapBuildingPlayback"));
-        Check("compiled bounded exact-actor map upkeep without world rebuild",TypeCalls(map,controller,"FindActor")&&TypeCalls(map,"DynamicMap","SpawnIconForUnit")&&
+        Check("compiled bounded exact-actor map upkeep without world rebuild",TypeCalls(map,controller,"FindActor")&&TypeCalls(map,"DynamicMap","TryGetOrAddIcon")&&
             TypeCalls(map,"ReplayMod.Core.ReplayMapPolicy","Visible")&&NoCalls(map,"FindObjectsOfType","FindObjectsByType","GenerateMap","ClearMap","SetFaction"));
         Check("compiled native map icons use recorded positions",compiled.TryGetValue(map,out var mapType)&&mapType.Methods.Where(m=>m.HasBody).SelectMany(m=>m.Body.Instructions)
             .Any(i=>i.OpCode.Code==Mono.Cecil.Cil.Code.Stfld&&i.Operand is FieldReference f&&f.DeclaringType.FullName=="UnitMapIcon"&&f.Name=="trackingInfo"));

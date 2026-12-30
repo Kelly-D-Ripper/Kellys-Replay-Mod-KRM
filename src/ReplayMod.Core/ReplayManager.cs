@@ -1,3 +1,4 @@
+using ReplayMod.Misc;
 using System;
 using System.IO;
 using System.Linq;
@@ -122,6 +123,12 @@ public class ReplayManager : MonoBehaviour
 		}
 		HandleInputs();
 	}
+	// Called again each second until the recording has ended.
+	public void StopRecordingForMemory()
+	{
+		if(IsTransitioning||_handlingRecordingFailure||_currentState!=ModStates.Record)return;
+		_handlingRecordingFailure=true;_ = HandleRecordingFailure("the game's memory clean-up stopped working. Restart the game before recording again");
+	}
 	private async Task HandleRecordingFailure(string reason)
 	{
 		try { await SwitchState(ModStates.Idle); SetStatus("Recording stopped: "+reason+". Open the studio ("+ConfigManager.StudioHotkeyLabel+") and export logs before trying again."); }
@@ -186,6 +193,8 @@ public class ReplayManager : MonoBehaviour
 		try
 		{
 			if (newState == _currentState) return;
+			if(newState==ModStates.Record&&ReplayMemoryGuard.Blocked)
+				throw new InvalidOperationException(ReplayMemoryGuard.BlockedMessage+".");
 			if(newState==ModStates.Record&&ReplayRecordingRecovery.IsBusy)
 				throw new InvalidOperationException("Wait for recording recovery to finish before starting a recording.");
 			var previous = _currentState;
@@ -266,25 +275,10 @@ public class ReplayManager : MonoBehaviour
 
 	private string GetMapPrefabName()
 	{
-		string result = "UnknownMap";
-		MapSettingsManager mapSettingsManager = SceneSingleton<MapSettingsManager>.i;
-		if ((object)mapSettingsManager != null)
-		{
-			MapLoader mapLoader = mapSettingsManager.MapLoader;
-			if ((object)mapLoader != null)
-			{
-				_ = mapLoader.CurrentMap;
-				if (true)
-				{
-					result = SceneSingleton<MapSettingsManager>.i.MapLoader.CurrentMap.Path;
-					goto IL_0051;
-				}
-			}
-		}
+		string path = NativeCompat.CurrentMap.Path;
+		if (!string.IsNullOrEmpty(path)) return path;
 		Plugin.logger.LogWarning((object)"Current map not available, using 'UnknownMap'");
-		goto IL_0051;
-		IL_0051:
-		return result;
+		return "UnknownMap";
 	}
 
 	private string GetFilePath()
@@ -416,9 +410,9 @@ public class ReplayManager : MonoBehaviour
 			if(MissionManager.IsRunning||_currentState!=ModStates.Idle||activeConnection)
 			{
 				var inspected=await Task.Run(()=>ReplayIntegrityCheck.Inspect(requested));
-				ReplayMod.Misc.SceneHelper.ValidateReplayMap(new MapKey((MapKey.KeyType)inspected.MapType,inspected.MapPath));
-				var missing=inspected.UnitDefinitions.Where(key=>!Encyclopedia.Lookup.ContainsKey(key)).OrderBy(key=>key,StringComparer.Ordinal).ToArray();
-				if(missing.Length>0)throw new InvalidDataException("Replay requires missing unit definitions: "+string.Join(", ",missing.Take(20))+(missing.Length>20?" (and "+(missing.Length-20)+" more)":""));
+				var map=new MapKey((MapKey.KeyType)inspected.MapType,inspected.MapPath);
+				ReplayMod.Misc.SceneHelper.ValidateReplayMap(map);
+				ReplayMod.Misc.ReplayUnitDefinitions.RequireBeforeLoad(inspected.UnitDefinitions,map);
 			}
 			_lastFile=requested;
 		}

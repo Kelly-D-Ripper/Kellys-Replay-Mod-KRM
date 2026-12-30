@@ -1,3 +1,4 @@
+using ReplayMod.Misc;
 using System;
 using System.Collections.Generic;
 using ReplayMod.Events;
@@ -25,7 +26,7 @@ public partial class Recorder
         {
             var unit=pair.Value;if(unit==null)continue;
             bool capsule=false;uint parent;byte seat=0;Transform anchor=null;
-            if(unit is PilotDismounted pilot){parent=pilot.parentUnit.Id;seat=pilot.pilotNumber;}
+            if(unit is PilotDismounted pilot){parent=pilot.parentUnit.Id;seat=pilot.pilotNumber.ReplayId();}
             else if(unit is Aircraft aircraft&&aircraft.cockpit!=null&&aircraft.cockpit.IsDetached()&&aircraft.cockpitViewPoint!=null&&aircraft.cockpit.GetComponent<EscapeCapsule>()!=null)
             {capsule=true;parent=unit.persistentID.Id;anchor=aircraft.cockpitViewPoint;}
             else continue;

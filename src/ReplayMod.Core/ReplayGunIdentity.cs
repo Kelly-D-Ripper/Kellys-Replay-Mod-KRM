@@ -1,3 +1,4 @@
+using ReplayMod.Misc;
 using System;
 using System.Linq;
 using ReplayMod.Events.ConcreteEvents;
@@ -37,14 +38,14 @@ internal static class ReplayGunIdentity
         if (part != null)
         {
             int index = Array.IndexOf(PartGuns(unit, part), gun);
-            if (index >= 0 && index <= ushort.MaxValue) { e.partId = part.id; e.partGunSlot = (ushort)index; }
+            if (index >= 0 && index <= ushort.MaxValue) { e.partId = part.ReplayId(); e.partGunSlot = (ushort)index; }
         }
         return e.station != ushort.MaxValue || e.partId >= 0;
     }
 
     internal static bool Matches(Unit unit, Gun gun, GunBulletEvent e) => gun != null && gun.attachedUnit == unit &&
         StringComparer.Ordinal.Equals(gun.info?.weaponName ?? "", e.weaponName) &&
-        (e.partId < 0 || FindPart(unit, gun)?.id == e.partId);
+        (e.partId < 0 || FindPart(unit, gun)?.ReplayId() == e.partId);
 
     internal static Gun Resolve(Unit unit, GunBulletEvent e)
     {
@@ -52,7 +53,7 @@ internal static class ReplayGunIdentity
         // part-local component slot, which is independent of that station order.
         if (e.partId >= 0 && unit.partLookup != null)
         {
-            var part = unit.partLookup.FirstOrDefault(p => p != null && p.id == e.partId);
+            var part = unit.partLookup.FirstOrDefault(p => p != null && p.ReplayId() == e.partId);
             if (part != null)
             {
                 var guns = PartGuns(unit, part);

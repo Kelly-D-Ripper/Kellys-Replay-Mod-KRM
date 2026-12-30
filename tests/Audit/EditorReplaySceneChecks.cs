@@ -25,13 +25,13 @@ public static class EditorReplaySceneChecks
                 fresh?.Body.Instructions.Any(instruction=>instruction.Operand is FieldReference field&&field.Name==name)==true));
         var validate=Body("ValidateReplayMap");
         Check("explicit recorded terrain is checked by native loader before transition barrier",Calls(validate,"ReplayMod.Core.ReplayMapIdentity","IsExplicitTerrain")&&
-            Calls(validate,"NuclearOption.SceneLoading.MapLoader","CanLoad")&&methods.Any(method=>Calls(method,scene.FullName,"ValidateReplayMap")&&
+            Calls(validate,"ReplayMod.Misc.NativeCompat","CanLoad")&&methods.Any(method=>Calls(method,scene.FullName,"ValidateReplayMap")&&
                 Calls(method,"ReplayMod.Core.ReplayOperationBarrier","RunAsync")&&
                 method.Body.Instructions.ToList().FindIndex(instruction=>instruction.Operand is MethodReference call&&call.Name=="ValidateReplayMap")<
                 method.Body.Instructions.ToList().FindIndex(instruction=>instruction.Operand is MethodReference call&&call.Name=="RunAsync")));
-        Check("recording resolver reads loaded terrain and independently checks editor fallback",Calls(Body("GetRecordingMapKey"),"NuclearOption.SceneLoading.MapLoader","get_CurrentMap")&&
+        Check("recording resolver reads loaded terrain and independently checks editor fallback",Calls(Body("GetRecordingMapKey"),"ReplayMod.Misc.NativeCompat","get_CurrentMap")&&
             Calls(Body("GetRecordingMapKey"),"MissionManager","get_CurrentMission")&&
-            Calls(Body("GetRecordingMapKey"),"ReplayMod.Core.ReplayMapIdentity","TrySelectRecordingMap")&&CallsAny("NuclearOption.SceneLoading.MapLoader","CanLoad"));
+            Calls(Body("GetRecordingMapKey"),"ReplayMod.Core.ReplayMapIdentity","TrySelectRecordingMap")&&CallsAny("ReplayMod.Misc.NativeCompat","CanLoad"));
         var recorder=mod.MainModule.Types.Single(type=>type.FullName=="ReplayMod.Core.Recorder");
         Check("recording header captures explicit resolved terrain",All(recorder).SelectMany(type=>type.Methods).Any(method=>Calls(method,scene.FullName,"GetRecordingMapKey")));
         Check("startup reports native disconnect reason and clears stale previous reason",CallsAny("GameManager","ClearDisconnectReason")&&

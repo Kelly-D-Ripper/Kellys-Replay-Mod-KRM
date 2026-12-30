@@ -165,6 +165,104 @@ public static class RecoveryRecordingChecks
             var result=writer.Completion.Result;Check(!result.Completed&&result.Events>0&&writer.QueuedBytes==0&&stream.Disposed,"complete prefix retained after capacity fault");
             Check(!writer.TryEnqueue(new LandingEvent{Time=30,unitId=1}),"completed worker never accepts more events");writer.Complete(30);
         });
+        test("reused frame buffers match one-off framing and do not leak between events",()=>
+        {
+            IReplayEvent[] events={new UpdateTurretEvent{Time=1,attachedUnitId=7,elevationAngle=3},new SpawnEvent{Time=2,unitId=8,ownerId=8,jsonKey=new string('j',300),factionName="blue"},new LandingEvent{Time=3,unitId=9}};
+            var expected=events.Select(e=>{byte[] raw=RollingReplayBuffer.Encode(e);return ReplayRecordTransport.Frame(raw.Take(1).Concat(BitConverter.GetBytes(e.Time)).Concat(raw.Skip(1)).ToArray());}).ToArray();
+            for(int n=0;n<9;n++)Check(ReplayRecordTransport.EncodeEvent(events[n%3]).SequenceEqual(expected[n%3]),"shared encoder output is unchanged by the previous event");
+            Throws<InvalidDataException>(()=>ReplayRecordTransport.EncodeEvent(new UpdateTurretEvent{Time=4,elevationAngle=float.NaN}));
+            Check(ReplayRecordTransport.EncodeEvent(events[2]).SequenceEqual(expected[2]),"encoder is clean after a rejected event");
+            using(var plain=new MemoryStream())using(var reference=new BinaryWriter(plain,Encoding.UTF8,true))
+            {
+                var numbers=new ReplayEncodeBuffer(Encoding.UTF8,int.MaxValue);var fast=numbers.Begin();
+                foreach(double value in new[]{0d,-0d,1.1,-7e300,double.Epsilon,double.NaN,double.PositiveInfinity}){fast.Write(value);reference.Write(value);fast.Write((float)value);reference.Write((float)value);}
+                Check(numbers.ToArray().SequenceEqual(plain.ToArray()),"numbers keep the standard byte layout");
+            }
+            byte[] corrupt=(byte[])expected[1].Clone();corrupt[corrupt.Length-1]^=1;
+            using var input=new BinaryReader(new MemoryStream(expected[0].Concat(expected[1]).Concat(expected[2]).Concat(corrupt).ToArray()));
+            using var copy=new MemoryStream();using var writer=new BinaryWriter(copy,Encoding.UTF8,true);var frame=new ReplayFrameBuffer();
+            foreach(var value in events)
+            {
+                Check(frame.Read(input)==value.Time,"timestamp read from the envelope");var decoded=frame.Decode(12);
+                Check(RollingReplayBuffer.Encode(decoded).SequenceEqual(RollingReplayBuffer.Encode(value)),"decoded payload unchanged");ReplayEventFactory.Return(decoded);frame.CopyTo(writer);
+            }
+            Check(copy.ToArray().SequenceEqual(expected.SelectMany(b=>b)),"frames are copied byte for byte");
+            Throws<InvalidDataException>(()=>frame.Read(input));Throws<InvalidOperationException>(()=>frame.Decode(12));Throws<InvalidOperationException>(()=>frame.CopyTo(writer));
+            using var again=new BinaryReader(new MemoryStream(expected[2]));Check(frame.Read(again)==3,"buffer is usable after a corrupt frame");ReplayEventFactory.Return(frame.Decode(12));
+        });
+        test("encoding and reading routine events stays free of per-event garbage",()=>
+        {
+            const int events=20000;var turret=new UpdateTurretEvent{attachedUnitId=7};using var stream=new MemoryStream(4*1024*1024);
+            var writer=new RecoverableReplayWriter("garbage-test.replay",RecoverableReplayWriter.DefaultMaximumQueuedBytes,_=>stream,false);
+            for(int n=0;n<100;n++)Check(writer.TryEnqueue(turret),"warm up");
+            long before=GC.GetAllocatedBytesForCurrentThread();for(int n=0;n<events;n++)if(!writer.TryEnqueue(turret))throw new Exception("event refused");
+            long perEvent=(GC.GetAllocatedBytesForCurrentThread()-before)/events;writer.Complete(0);Check(perEvent<100,"recording allocates only its byte blocks: "+perEvent+" B/event");
+            byte[] frame=ReplayRecordTransport.EncodeEvent(turret);using var input=new MemoryStream();for(int n=0;n<events+100;n++)input.Write(frame,0,frame.Length);
+            input.Position=0;using var reader=new BinaryReader(input);for(int n=0;n<100;n++)ReplayEventFactory.Return(ReplayRecordTransport.ReadEvent(reader,12));
+            before=GC.GetAllocatedBytesForCurrentThread();for(int n=0;n<events;n++)ReplayEventFactory.Return(ReplayRecordTransport.ReadEvent(reader,12));
+            perEvent=(GC.GetAllocatedBytesForCurrentThread()-before)/events;Check(perEvent<20,"reading reuses its buffers: "+perEvent+" B/event");
+        });
+        test("recording blocks keep order and exact bytes across rollover and oversized events",()=>
+        {
+            var fixture=new MemoryStream();var writer=new RecoverableReplayWriter("block-test.replay",RecoverableReplayWriter.DefaultMaximumQueuedBytes,_=>fixture,false);
+            var expected=new MemoryStream();long queued=0;
+            void Add(IReplayEvent value){Check(writer.TryEnqueue(value),"event accepted");byte[] frame=ReplayRecordTransport.EncodeEvent(value);expected.Write(frame,0,frame.Length);queued+=frame.Length;}
+            for(int n=0;n<30000;n++)Add(new LandingEvent{Time=n,unitId=(uint)n});
+            Add(new LargeEvent{Time=30000,Size=300*1024});Add(new LandingEvent{Time=30001,unitId=1});Add(new LargeEvent{Time=30002,Size=100});
+            Check(writer.QueuedBytes==queued,"queued bytes count frames, not blocks");
+            writer.Start(Header());for(int n=0;n<30000;n++)Add(new LandingEvent{Time=30003+n,unitId=(uint)n});writer.Complete(70000);
+            Check(writer.Completion.Wait(5000)&&writer.Completion.Result.Completed&&writer.Completion.Result.Events==60003&&writer.QueuedBytes==0,"every event written once");
+            byte[] all=fixture.ToArray(),frames=expected.ToArray();Check(all.Skip(all.Length-frames.Length).SequenceEqual(frames),"file holds the frames in recorded order");
+        });
+        test("unchanged samples are skipped and playback still follows the original motion",()=>
+        {
+            const double frame=1/60d,interval=.05;float speed=30;
+            // Still, turning, still for a long time, then turning again.
+            float Angle(double t)=>t<5?10:t<7?10+speed*(float)(t-5):t<60?70:70+speed*(float)(t-60);
+            var gate=new ReplaySampleGate(0);var samples=new List<(double time,float value)>();float previous=0;bool has=false;
+            for(double now=0;now<62;now+=frame)
+            {
+                if(!gate.Due(now,interval,0))continue;float value=Angle(now);var action=gate.Next(now,has&&value==previous);
+                if(action==ReplaySampleAction.Skip)continue;
+                if(action==ReplaySampleAction.WriteCurrent){previous=value;has=true;}
+                samples.Add((now,previous));
+            }
+            Check(samples.Count<110,"only movement is recorded: "+samples.Count);
+            Check(samples.Zip(samples.Skip(1),(a,b)=>b.time>a.time).All(ok=>ok),"timestamps never repeat or move backwards");
+            for(double now=.1;now<61.9;now+=.007)
+            {
+                Check(SnapshotHistory.Locate(samples,now,x=>x.time,out int left,out int right,out float fraction),"sample available");
+                float shown=SnapshotHistory.InterpolateAngle(samples[left].value,samples[right].value,fraction);
+                Check(Math.Abs(shown-Angle(now))<=speed*(frame+.001),"no drift at "+now+": "+shown+" instead of "+Angle(now));
+            }
+            var slow=new ReplaySampleGate(0);Check(!slow.Due(.3,.4,.1)&&slow.Due(.4,.4,.1)&&slow.Next(.4,true)==ReplaySampleAction.WriteCurrent,"first sample is always written");
+            Check(slow.Next(.8,true)==ReplaySampleAction.Skip&&slow.Due(.91,.4,.1)&&slow.Next(.91,false)==ReplaySampleAction.WritePrevious&&!slow.Due(1.2,.4,.1),"held values are checked early, then sampled normally");
+        });
+        test("a stopped collector is restarted twice before recording is ended",()=>
+        {
+            const long step=ReplayMemoryGuard.StepBytes,start=300L*1024*1024;var guard=new ReplayMemoryGuard();
+            Check(guard.Update(start,10)==ReplayMemoryAction.None&&guard.Update(start+step-1,10)==ReplayMemoryAction.None,"normal growth ignored");
+            Check(guard.Update(start+step,11)==ReplayMemoryAction.None&&guard.Update(start+2*step-1,11)==ReplayMemoryAction.None,"a collection resets the measurement");
+            Check(guard.Update(start+2*step,11)==ReplayMemoryAction.Restart&&guard.Update(start+2*step+1,11)==ReplayMemoryAction.None,"one attempt per step");
+            Check(guard.Update(start,12)==ReplayMemoryAction.Recovered&&guard.Update(start,12)==ReplayMemoryAction.None,"successful restart reported once");
+            Check(guard.Update(start+step,12)==ReplayMemoryAction.Restart&&guard.Update(start+2*step,12)==ReplayMemoryAction.Restart&&!ReplayMemoryGuard.Blocked,"second attempt");
+            try
+            {
+                Check(guard.Update(start+3*step,12)==ReplayMemoryAction.Stop&&ReplayMemoryGuard.Blocked&&guard.Update(start+3*step,12)==ReplayMemoryAction.Stop,"stop repeats until acted on");
+                Throws<InvalidOperationException>(()=>ReplayRecordingRecovery.RecoverAsync("blocked.replay.partial").GetAwaiter().GetResult());
+                Check(!ReplayRecordingRecovery.IsBusy,"a refused recovery leaves nothing reserved");
+            }
+            finally{guard.Update(start,13);}
+            Check(!ReplayMemoryGuard.Blocked,"a later collection lifts the block");
+        });
+        test("recovery stopped for memory removes its copy and keeps the original",()=>WithDirectory(dir=>
+        {
+            string path=Path.Combine(dir,"memory.replay.partial");WritePartial(path,Enumerable.Range(0,300000).Select(n=>(double)n).ToArray(),Array.Empty<byte>());byte[] before=File.ReadAllBytes(path);
+            var pending=ReplayRecordingRecovery.RecoverAsync(path);ReplayRecordingRecovery.StopForMemory();
+            Throws<IOException>(()=>pending.GetAwaiter().GetResult());
+            Check(!ReplayRecordingRecovery.IsBusy&&Directory.GetFiles(dir).Length==1&&File.ReadAllBytes(path).SequenceEqual(before),"only the unchanged original remains");
+            ReplayRecordingRecovery.StopForMemory();Check(ReplayRecordingRecovery.RecoverAsync(path).GetAwaiter().GetResult().EventCount==299999,"the same file recovers afterwards");
+        }));
         test("recording worker completes and publishes without touching the original destination",()=>WithDirectory(dir=>
         {
             string path=Path.Combine(dir,"session.replay");var writer=new RecoverableReplayWriter(path);writer.Start(Header());writer.Ready.GetAwaiter().GetResult();
@@ -349,6 +447,12 @@ public static class RecoveryRecordingChecks
     private static void Throws<T>(Action action)where T:Exception{try{action();}catch(T){return;}throw new Exception("Expected "+typeof(T).Name);}
     private static void WithDirectory(Action<string> action)
     {string dir=Path.Combine(Path.GetTempPath(),"replay-recovery-"+Guid.NewGuid().ToString("N"));Directory.CreateDirectory(dir);try{action(dir);}finally{Directory.Delete(dir,true);}}
+    private sealed class LargeEvent:IReplayEvent
+    {
+        public int Size;public double Time{get;set;}public EventType EventType=>EventType.Landing;
+        public void Execute(object worker=null){}public void Reset(){}public void Read(BinaryReader reader)=>throw new NotSupportedException();
+        public void Write(BinaryWriter writer)=>writer.Write(new byte[Size]);
+    }
     private sealed class StalledStream:MemoryStream
     {
         public readonly ManualResetEventSlim Entered=new ManualResetEventSlim(),Release=new ManualResetEventSlim();

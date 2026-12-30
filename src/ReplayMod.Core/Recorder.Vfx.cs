@@ -1,3 +1,4 @@
+using ReplayMod.Misc;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -45,7 +46,7 @@ public partial class Recorder
     {
         if (tank == null || tank.part == null || !IsTracked(tank.part.parentUnit)) return;
         var e = ReplayEventFactory.GetEvent<FuelTankStatusEvent>();
-        e.unitId = tank.part.parentUnit.persistentID.Id; e.partId = tank.part.id;
+        e.unitId = tank.part.parentUnit.persistentID.Id; e.partId = tank.part.ReplayId();
         e.ruptured = ruptured; e.onFire = onFire; e.flameActive = tank.fireEffectSpawn != null;
         e.suppressBurst = false;
         QueueVfxState(e, e.unitId + ":fuel:" + e.partId);

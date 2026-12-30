@@ -1,3 +1,4 @@
+using ReplayMod.Misc;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -42,7 +43,7 @@ internal sealed class ReplayAircraftLights
         while(current!=null&&current!=root&&path.Count<64)
         {int duplicate=0;if(current.parent!=null)for(int i=0;i<current.GetSiblingIndex();i++)if(current.parent.GetChild(i).name==current.name)duplicate++;path.Add(current.name+"#"+duplicate);current=current.parent;}
         path.Reverse();int slot=Array.IndexOf(manager.GetComponents<NavLights>(),manager);
-        return(part!=null?part.id.ToString("D3"):"root")+"/"+string.Join("/",path)+":"+slot;
+        return(part!=null?part.ReplayId().ToString("D3"):"root")+"/"+string.Join("/",path)+":"+slot;
     }
     private static bool Usable(NavLights.NavLight light)
     {

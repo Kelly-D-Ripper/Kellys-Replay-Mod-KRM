@@ -48,9 +48,9 @@ public partial class Recorder
             var building=binding.actor;
             float duration=binding.duration;
             if(!BuildingStateSnapshot.Finite(duration)||duration<0||duration>120)throw new InvalidOperationException("Unsupported building collapse duration");
-            if(binding.published?.Matches(building.disabled,duration,building.startPosition,binding.rotation)==true)return;
+            if(binding.published?.Matches(building.disabled,duration,building.initialPosition,binding.rotation)==true)return;
             var sample=new BuildingStateSnapshot {time=_virtualTime,disabled=building.disabled,duration=duration,
-                anchor=building.startPosition,rotation=binding.rotation};
+                anchor=building.initialPosition,rotation=binding.rotation};
             if(sample.disabled)
             {
                 float remaining=Math.Max(0,Math.Min(duration,building.collapseTime));

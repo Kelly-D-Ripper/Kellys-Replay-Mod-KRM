@@ -69,7 +69,7 @@ public partial class ReplayDirector
             aircraft.cockpit.gameObject.activeInHierarchy&&!aircraft.cockpit.fragmented&&renderer.transform.IsChildOf(aircraft.cockpit.transform)&&
             // Native descendants inherit detached-from-aircraft when the intact
             // capsule separates. Only a break from their own parent loses detail.
-            (part==null||!part.fragmented&&(ReferenceEquals(part,aircraft.cockpit)||part.attachInfo==null||!part.attachInfo.detachedFromParentPart));
+            (part==null||!part.fragmented&&(ReferenceEquals(part,aircraft.cockpit)||!part.attachInfo.Broken));
     }
     private void RestoreEjectionCamera()
     {

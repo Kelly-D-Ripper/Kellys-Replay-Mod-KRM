@@ -1,3 +1,4 @@
+using ReplayMod.Misc;
 using System.Collections.Generic;
 using System.Linq;
 using ReplayMod.Events;
@@ -27,6 +28,7 @@ public static class ReplayVfxPlayback
     private static readonly int cameraFadeId = Shader.PropertyToID("_CameraFadeParams");
     private static int particlePruneCounter;
     private static bool clearing;
+    private static bool missingEffectLogged;
 
     public static int OwnedObjectCount { get { ownedObjects.RemoveWhere(obj => obj == null); return ownedObjects.Count; } }
     public static int ProtectedParticleCount => particleCulling.Count;
@@ -138,7 +140,7 @@ public static class ReplayVfxPlayback
         {
             if (tank == null || tank.part == null || tank.part.parentUnit != unit) continue;
             var sample = ReplayEventFactory.GetEvent<FuelTankStatusEvent>();
-            sample.unitId = unit.persistentID.Id; sample.partId = tank.part.id;
+            sample.unitId = unit.persistentID.Id; sample.partId = tank.part.ReplayId();
             sample.ruptured = tank.ruptured; sample.onFire = tank.onFire;
             sample.flameActive = tank.fireEffectSpawn != null; sample.suppressBurst = true;
             yield return sample;
@@ -168,7 +170,7 @@ public static class ReplayVfxPlayback
         controller.PrepareVfxActor(sample.unitId, sample.Time);
         var actor = controller.FindActor(sample.unitId);
         if (actor?.partLookup == null) return;
-        var part = actor.partLookup.FirstOrDefault(candidate => candidate != null && candidate.id == sample.partId);
+        var part = actor.partLookup.FirstOrDefault(candidate => candidate != null && candidate.ReplayId() == sample.partId);
         if (part == null || !part.TryGetComponent<FuelTank>(out var tank)) return;
 
         // UpdateStatus also starts the server fire-damage coroutine. Invoke only
@@ -224,7 +226,7 @@ public static class ReplayVfxPlayback
         detonated.Add(missile);
         // Hide the missile mesh while its existing particle/trail renderers fade.
         foreach (var renderer in missile.GetComponentsInChildren<MeshRenderer>()) renderer.enabled = false;
-        if (missile.motors != null) foreach (var motor in missile.motors) motor.Burnout(true);
+        if (missile.motors != null) foreach (var motor in missile.motors) { DropMissingEffects(motor); motor.Burnout(true); }
         if (missile.flightSound != null)
         {
             missile.flightSound.Stop(); missile.flightSound.clip = missile.nearbyDetonationClip;
@@ -262,6 +264,30 @@ public static class ReplayVfxPlayback
                 Spawn(warhead.waterSurfaceEffect, new Vector3(point.x, Datum.LocalSeaY, point.z), Quaternion.identity, missile, 30);
         }
         if (main == null) Spawn(warhead.airEffect, point, rotation, missile, 30);
+    }
+
+    // Native motor and booster code assumes all of its effects still exist. The
+    // game only stops the stage in use, but replays also stop earlier stages,
+    // whose effects may already be destroyed. Forget those before each call.
+    public static void DropMissingEffects(Missile.Motor motor)
+    {
+        if (motor == null) return;
+        motor.particleSystems = Existing(motor.particleSystems); motor.trailEmitters = Existing(motor.trailEmitters);
+        motor.audioSources = Existing(motor.audioSources); motor.lights = Existing(motor.lights);
+    }
+    public static void DropMissingEffects(VLSBooster booster)
+    {
+        if (booster == null) return;
+        booster.particleSystems = Existing(booster.particleSystems); booster.trailEmitters = Existing(booster.trailEmitters);
+        booster.audioSources = Existing(booster.audioSources); booster.lights = Existing(booster.lights);
+    }
+    private static T[] Existing<T>(T[] effects) where T : Object
+    {
+        // Unity's null check also covers destroyed objects.
+        var existing = ReplayVfxPolicy.WithoutMissing(effects, effect => effect != null);
+        if (!ReferenceEquals(existing, effects) && !missingEffectLogged)
+        { missingEffectLogged = true; Plugin.logger.LogInfo("A replay missile had an already removed " + typeof(T).Name + "; skipping such effects."); }
+        return existing;
     }
 
     private static GameObject Spawn(GameObject prefab, Vector3 point, Quaternion rotation, Missile missile, float lifetime)

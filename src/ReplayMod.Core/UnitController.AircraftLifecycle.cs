@@ -1,3 +1,4 @@
+using ReplayMod.Misc;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -47,8 +48,8 @@ public partial class UnitController
             _playbackAircraftParts[id]=state=new PlaybackAircraftParts {aircraft=aircraft};
         if(state.parts==null&&aircraft.partLookup!=null&&aircraft.partLookup.Count>0)
         {
-            state.parts=aircraft.partLookup.Where(part=>part!=null).GroupBy(part=>part.id).ToDictionary(group=>group.Key,group=>group.First());
-            state.applyOrder=state.parts.Values.OrderBy(part=>PartDepth(part.transform)).Select(part=>part.id).ToArray();
+            state.parts=aircraft.partLookup.Where(part=>part!=null).GroupBy(part=>part.ReplayId()).ToDictionary(group=>group.Key,group=>group.First());
+            state.applyOrder=state.parts.Values.OrderBy(part=>PartDepth(part.transform)).Select(part=>part.ReplayId()).ToArray();
         }
         return state;
     }
@@ -68,7 +69,7 @@ public partial class UnitController
             var state=InitializeAircraftPartMotion(id,aircraft);
             if(state.parts!=null&&state.parts.TryGetValue(partId,out var part)&&part!=null)return part;
         }
-        return unit.partLookup?.FirstOrDefault(part=>part!=null&&part.id==partId);
+        return unit.partLookup?.FirstOrDefault(part=>part!=null&&part.ReplayId()==partId);
     }
     private void ApplyRecordedPartDetach(DetachPartEvent e)
     {
@@ -76,7 +77,7 @@ public partial class UnitController
         PositionActorForEffect(e.unitID,e.Time);
         if(!TryGetUnit(e.unitID,out _,out var unit))return;
         var part=FindRecordedAircraftPart(unit,e.partID);
-        if(part==null||part.IsDetached()||part.attachInfo==null)return;
+        if(part==null||part.IsDetached()||!part.attachInfo.Valid)return;
         Vector3 velocity=unit.rb!=null?unit.rb.velocity:Vector3.zero;
         // Execute the observed receiver operation directly. Sending another
         // network command can reject/delay it and invent a second breakup.
@@ -123,7 +124,7 @@ public partial class UnitController
                 bool present=(a.flags&AircraftPartFlags.Present)!=0;
                 if(part.gameObject!=state.aircraft.gameObject&&part.gameObject.activeSelf!=present)part.gameObject.SetActive(present);
                 if(!present)continue;
-                if((a.flags&AircraftPartFlags.Detached)!=0&&!part.IsDetached()&&part.attachInfo!=null)
+                if((a.flags&AircraftPartFlags.Detached)!=0&&!part.IsDetached()&&part.attachInfo.Valid)
                 {
                     DetachRecordedPart(state.aircraft,part,Vector3.zero);
                 }
@@ -161,7 +162,7 @@ public partial class UnitController
             if(!aero.simplePhysics&&unit.rb!=null&&aero.rb==unit.rb)
                 aero.CreateRB(velocity,part.transform.position);
         }
-        part.Detach(velocity,Vector3.zero);
+        part.Break(velocity,Vector3.zero);
     }
     private static void FreezeAircraftPart(PlaybackAircraftParts state,UnitPart part)
     {

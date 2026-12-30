@@ -1,3 +1,4 @@
+using ReplayMod.Misc;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -16,7 +17,7 @@ internal sealed class ReplayMissileMounts
     internal ReplayMissileMounts(Aircraft aircraft)
     {
         var result=new List<(string,MountedMissile)>();
-        if(aircraft?.partLookup!=null)foreach(var part in aircraft.partLookup.Where(p=>p!=null).OrderBy(p=>p.id))
+        if(aircraft?.partLookup!=null)foreach(var part in aircraft.partLookup.Where(p=>p!=null).OrderBy(p=>p.ReplayId()))
         {
             var mounts=part.GetComponentsInChildren<MountedMissile>(true).Where(m=>m!=null&&m.attachedUnit==aircraft&&m.hardpoint!=null&&m.hardpoint.part==part).ToArray();
             for(int i=0;i<mounts.Length;i++)result.Add((part.id+":"+i+":"+mounts[i].name,mounts[i]));
