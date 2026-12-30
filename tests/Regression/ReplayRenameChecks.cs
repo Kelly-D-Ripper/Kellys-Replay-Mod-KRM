@@ -69,11 +69,15 @@ public static class ReplayRenameChecks
         }));
         Test("active read locks and out-of-library files are rejected safely",()=>WithFiles((root,source)=>
         {
-            using(var held=new FileStream(source,FileMode.Open,FileAccess.Read,FileShare.Read))
+            // Elsewhere .NET only has shared and exclusive locks, so a plain reader would
+            // not conflict with the rename. Only Windows covers the shared-reader case.
+            var share=OperatingSystem.IsWindows()?FileShare.Read:FileShare.None;
+            using(var held=new FileStream(source,FileMode.Open,FileAccess.Read,share))
             {try{ReplayFileRename.Rename(root,source,"New");throw new Exception("Active file accepted");}catch(IOException){}Check(File.Exists(source),"Active original stays named");}
             File.WriteAllText(source+".director.json","editing");
-            using(var held=new FileStream(source+".director.json",FileMode.Open,FileAccess.Read,FileShare.Read))
-            {try{ReplayFileRename.Rename(root,source,"New");throw new Exception("Active project accepted");}catch(IOException){}Check(File.Exists(source)&&File.ReadAllText(source+".director.json")=="editing","Active project blocks all moves");}
+            using(var held=new FileStream(source+".director.json",FileMode.Open,FileAccess.Read,share))
+            {try{ReplayFileRename.Rename(root,source,"New");throw new Exception("Active project accepted");}catch(IOException){}}
+            Check(File.Exists(source)&&File.ReadAllText(source+".director.json")=="editing","Active project blocks all moves");
             string nested=Path.Combine(root,"Nested");Directory.CreateDirectory(nested);
             try{ReplayFileRename.Rename(nested,source,"Escape");throw new Exception("Outside source accepted");}catch(IOException){}
             Check(File.Exists(source),"No path escape");
