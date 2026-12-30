@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.1.0-rc.2 (release candidate)
 
 ### Fixed
 - The mod loads again on Nuclear Option 0.35. Changed native part, map, wind, cloud, engine-audio, cargo and airdrop APIs are supported; 0.34 is no longer supported by this build.
