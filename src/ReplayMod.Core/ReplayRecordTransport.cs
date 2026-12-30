@@ -12,10 +12,6 @@ public static class ReplayRecordTransport
     public const int MaximumEventBytes=8*1024*1024;
     public const int FrameHeaderBytes=8;
     internal const int MinimumBodyBytes=9;
-    // Running totals for the memory log; they never affect encoding.
-    private static long encodedEvents,decodedEvents;
-    public static long EncodedEvents=>System.Threading.Interlocked.Read(ref encodedEvents);
-    public static long DecodedEvents=>System.Threading.Interlocked.Read(ref decodedEvents);
     private static readonly uint[] crcTable=CreateCrcTable();
     private static readonly bool[] knownTypes=CreateKnownTypes();
     [ThreadStatic] private static ReplayFrameBuffer sharedFrame;
@@ -80,7 +76,6 @@ public static class ReplayRecordTransport
     // The stream is positioned at a validated body that fills the rest of it.
     internal static IReplayEvent DecodeFrame(MemoryStream stream,ReplayFrameReader input,byte? format)
     {
-        System.Threading.Interlocked.Increment(ref decodedEvents);
         IReplayEvent result=null;
         try
         {
@@ -101,7 +96,6 @@ public static class ReplayRecordTransport
     // encoded event. Callers must copy it before returning.
     internal static ReplayEncodeBuffer EncodeShared(IReplayEvent value)
     {
-        System.Threading.Interlocked.Increment(ref encodedEvents);
         var buffer=sharedEncoder??(sharedEncoder=new ReplayEncodeBuffer(Encoding.UTF8,FrameHeaderBytes+(long)MaximumEventBytes));
         try
         {

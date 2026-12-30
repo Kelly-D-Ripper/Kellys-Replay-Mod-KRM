@@ -58,7 +58,6 @@ public class Plugin : BaseUnityPlugin
 			{
 				ReplayMod.Diagnostics.ReplayDiagnostics.Initialize();
 				runtime.AddComponent<ReplayMod.Diagnostics.ReplayDiagnosticsSampler>();
-				runtime.AddComponent<ReplayMod.Diagnostics.ReplayMemoryLog>();
 				runtime.AddComponent<ReplayMod.Diagnostics.ReplayMemoryWatchdog>();
 			}
 			catch(Exception diagnosticsError){Logger.LogWarning("Replay diagnostics initialization failed: "+diagnosticsError.Message);}

@@ -8,7 +8,7 @@ using UnityEngine.Scripting;
 namespace ReplayMod.Diagnostics;
 
 // Watches for the garbage collector stopping. It tries to restart it, records what
-// worked in the log and memory CSV, and otherwise ends recording or recovery
+// worked in the log, and otherwise ends recording or recovery
 // while there is still memory to finish the file.
 public sealed class ReplayMemoryWatchdog : MonoBehaviour
 {
@@ -24,7 +24,7 @@ public sealed class ReplayMemoryWatchdog : MonoBehaviour
     [DllImport("mono-2.0-bdwgc")] private static extern void mono_unity_gc_disable();
 
     // "yes", "no", or "unknown" on a runtime without this entry point.
-    internal static string CollectorDisabled()
+    private static string CollectorDisabled()
     {
         try{return mono_unity_gc_is_disabled()!=0?"yes":"no";}
         catch(Exception){return "unknown";}
@@ -88,5 +88,5 @@ public sealed class ReplayMemoryWatchdog : MonoBehaviour
     private static string State()=>"In use "+Megabytes(GC.GetTotalMemory(false))+", collections "+GC.CollectionCount(0)+", mode "+GarbageCollector.GCMode+
         ", incremental "+GarbageCollector.isIncremental+", internally disabled "+CollectorDisabled()+".";
     private static string Megabytes(long bytes)=>(bytes/(1024*1024))+" MB";
-    private static void Report(string message){Plugin.logger.LogWarning("Memory watchdog: "+message);ReplayMemoryLog.Note(message);}
+    private static void Report(string message){Plugin.logger.LogWarning("Memory watchdog: "+message);}
 }
