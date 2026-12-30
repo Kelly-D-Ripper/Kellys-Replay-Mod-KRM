@@ -308,13 +308,31 @@ Replay0345("timeline receives current camera path keys",CallsModMethod("ReplayMo
 Replay0345("chase movement is replay controlled",CallsModMethod("ReplayMod.Director.ReplayDirector","Update","ReplayMod.Director.ReplayDirector","UpdateChaseInput"));
 Replay0345("reconstruction status is explicitly visible during clean capture",!CallsModMethod("ReplayMod.UI.TrailerSuiteUi","LateUpdate","ReplayMod.Director.ReplayDirector","get_Clean")&&
     ModMethod("ReplayMod.UI.TrailerSuiteUi","LateUpdate")?.Body.Instructions.Any(i=>i.OpCode==Mono.Cecil.Cil.OpCodes.Ldc_I4_1&&i.Next?.Operand is MethodReference m&&m.Name=="set_enabled"&&m.DeclaringType.FullName=="UnityEngine.Behaviour")==true);
-Console.WriteLine($"Replay 0.34.5 integration audit: {replay0345Contracts} groups, {replay0345Checks-replay0345Contracts} failures");
+Console.WriteLine($"Replay integration audit: {replay0345Contracts} groups, {replay0345Checks-replay0345Contracts} failures");
 Console.WriteLine($"Native API contracts total: {nativeContracts+boosterContracts+uiContracts+replayNativeContracts+sceneContracts+aircraftContracts+vfxContracts+gunContracts+worldAudit.Checks+lifecycleAudit.Checks+seekLifetimeAudit.Checks+propAudioAudit.Checks+navMaterialAudit.Checks+inputReaderAudit.Checks+cloudClockAudit.Checks+startupControlAudit.Checks+closeCameraAudit.Checks+interiorAudit.Checks+previewAudit.Checks+countermeasureAudit.Checks+identityAudit.Checks+lightingFireAudit.Checks+missileImpactAudit.Checks+studioLightUiAudit.Checks+studioLightRuntimeAudit.Checks+neutralCargoSpawnAudit.Checks+pathTimingAudit.Checks+cameraSmoothnessAudit.Checks+gunSpinAudit.Checks+mapBuildingAudit.Checks+editorReplayAudit.Checks+ejectionAudit.Checks+replayRenameAudit.Checks+openingFailureAudit.Checks+openingAirframeAudit.Checks+damageRestoreAudit.Checks+vehicleGunAudioAudit.Checks}");
 Console.WriteLine($"Game core SHA256: {Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(corePath)))}");
 Console.WriteLine($"Game particles SHA256: {Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(particlePath)))}");
 Console.WriteLine($"Game audio SHA256: {Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(audioPath)))}");
+Console.WriteLine($"Game version: {GameVersion(managedDirectory)}");
 Console.WriteLine($"Game SHA256: {Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(args[1])))}");
 return failures == 0 ? 0 : 1;
+
+// Informational only, so any problem gives "unknown" and never fails the audit. I don't
+// think its worth importing a library just to read this value.
+//
+// Unity stores the version in its player settings as a 32-bit length, then the text.
+static string GameVersion(string managed)
+{
+    try
+    {
+        var data = File.ReadAllBytes(Path.Combine(managed, "..", "globalgamemanagers"));
+        // Latin-1 maps each byte to one character, so match positions are file offsets.
+        var found = System.Text.RegularExpressions.Regex.Matches(System.Text.Encoding.Latin1.GetString(data), @"(?<![0-9.])[0-9]+\.[0-9]+\.[0-9]+(?![0-9.])")
+            .Where(m => m.Index >= 4 && BitConverter.ToInt32(data, m.Index - 4) == m.Length).Select(m => m.Value).Distinct().ToArray();
+        return found.Length == 1 ? found[0] : "unknown";
+    }
+    catch (Exception error) { return $"unknown ({error.GetType().Name})"; }
+}
 
 void Scene(string name, bool ok) { sceneChecks++; sceneContracts += Contract(name, ok); }
 void Aircraft(string name, bool ok) { aircraftChecks++; aircraftContracts += Contract(name, ok); }
